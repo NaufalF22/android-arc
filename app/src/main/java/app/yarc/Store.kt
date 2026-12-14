@@ -1,0 +1,171 @@
+package app.yarc
+
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.UUID
+
+enum class Kind { TODAY, PINNED, FAV }
+
+@Serializable
+data class Tab(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String,
+    val title: String = "",
+    val kind: Kind = Kind.TODAY,
+    val home: String? = null, // pinned/favorite URL
+    val lastActive: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class Space(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val emoji: String = "🌐",
+    val color: Long = 0xFF6750A4,
+    val profile: String, // WebView profile name; Spaces may share one
+    val tabs: List<Tab> = emptyList(),
+)
+
+@Serializable
+data class AppState(
+    val spaces: List<Space>,
+    val activeSpace: String,
+    val activeTab: String? = null,
+    val archive: List<Tab> = emptyList(),
+)
+
+private val PALETTE = longArrayOf(0xFF6750A4, 0xFF1E88E5, 0xFF43A047, 0xFFFB8C00, 0xFFE53935)
+private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+private fun now() = System.currentTimeMillis()
+
+fun host(u: String?): String =
+    runCatching { Uri.parse(u).host?.removePrefix("www.") }.getOrNull() ?: (u ?: "")
+
+fun normalize(q: String): String {
+    val s = q.trim()
+    return when {
+        s.startsWith("http://") || s.startsWith("https://") -> s
+        !s.contains(' ') && s.contains('.') -> "https://$s"
+        else -> "https://www.google.com/search?q=" + Uri.encode(s)
+    }
+}
+
+class Store(private val file: File) {
+    var state by mutableStateOf(load())
+        private set
+
+    val space: Space get() = state.spaces.first { it.id == state.activeSpace }
+    val tab: Tab? get() = space.tabs.firstOrNull { it.id == state.activeTab }
+
+    private fun load(): AppState = try {
+        json.decodeFromString<AppState>(file.readText())
+    } catch (e: Exception) {
+        val s = Space(name = "Personal", emoji = "🏠", profile = "p_personal")
+        AppState(listOf(s), s.id)
+    }
+
+    fun save() { runCatching { file.writeText(json.encodeToString(state)) } }
+
+    private fun update(f: (AppState) -> AppState) { state = f(state); save() }
+
+    private fun mapTab(id: String, f: (Tab) -> Tab) = update { s ->
+        s.copy(spaces = s.spaces.map { sp -> sp.copy(tabs = sp.tabs.map { t -> if (t.id == id) f(t) else t }) })
+    }
+
+    fun openTab(url: String) {
+        val t = Tab(url = url)
+        update { s ->
+            s.copy(
+                spaces = s.spaces.map { if (it.id == s.activeSpace) it.copy(tabs = listOf(t) + it.tabs) else it },
+                activeTab = t.id,
+            )
+        }
+    }
+
+    fun selectTab(id: String) {
+        val sp = state.spaces.firstOrNull { x -> x.tabs.any { it.id == id } } ?: return
+        update { it.copy(activeSpace = sp.id, activeTab = id) }
+        mapTab(id) { it.copy(lastActive = now()) }
+    }
+
+    fun selectSpace(id: String) {
+        val sp = state.spaces.firstOrNull { it.id == id } ?: return
+        update { it.copy(activeSpace = id, activeTab = sp.tabs.maxByOrNull { t -> t.lastActive }?.id) }
+    }
+
+    fun spaceAt(i: Int) { state.spaces.getOrNull(i)?.let { selectSpace(it.id) } }
+
+    fun navigated(id: String, url: String, title: String) =
+        mapTab(id) { t -> t.copy(url = url, title = title.ifBlank { t.title }) }
+
+    fun setKind(id: String, kind: Kind) = mapTab(id) { t ->
+        t.copy(kind = kind, home = if (kind == Kind.TODAY) null else (t.home ?: t.url))
+    }
+
+    /** Pinned/favorite tabs are only unloaded (and reset to their home URL); others go to the archive. */
+    fun closeTab(id: String) {
+        val sp = state.spaces.firstOrNull { x -> x.tabs.any { it.id == id } } ?: return
+        val t = sp.tabs.first { it.id == id }
+        if (t.kind != Kind.TODAY) {
+            mapTab(id) { it.copy(url = it.home ?: it.url) }
+            if (state.activeTab == id) update { it.copy(activeTab = null) }
+            return
+        }
+        update { s ->
+            s.copy(
+                spaces = s.spaces.map { x -> if (x.id == sp.id) x.copy(tabs = x.tabs.filter { it.id != id }) else x },
+                archive = (listOf(t) + s.archive).take(500),
+                activeTab = if (s.activeTab == id) sp.tabs.firstOrNull { it.id != id }?.id else s.activeTab,
+            )
+        }
+    }
+
+    fun clearToday(): List<String> {
+        val ids = space.tabs.filter { it.kind == Kind.TODAY }.map { it.id }
+        update { s ->
+            val gone = s.spaces.first { it.id == s.activeSpace }.tabs.filter { it.kind == Kind.TODAY }
+            s.copy(
+                spaces = s.spaces.map { x ->
+                    if (x.id == s.activeSpace) x.copy(tabs = x.tabs.filter { it.kind != Kind.TODAY }) else x
+                },
+                archive = (gone + s.archive).take(500),
+                activeTab = if (s.activeTab in ids) null else s.activeTab,
+            )
+        }
+        return ids
+    }
+
+    /** Auto-archive Today tabs not used for [hours] (the active tab is kept). */
+    fun sweep(hours: Long = 12) {
+        val cut = now() - hours * 3_600_000
+        update { s ->
+            val gone = mutableListOf<Tab>()
+            val spaces = s.spaces.map { x ->
+                x.copy(tabs = x.tabs.filter { t ->
+                    val old = t.kind == Kind.TODAY && t.lastActive < cut && t.id != s.activeTab
+                    if (old) gone += t
+                    !old
+                })
+            }
+            s.copy(spaces = spaces, archive = (gone + s.archive).take(500))
+        }
+    }
+
+    fun addSpace(name: String, emoji: String, shareProfile: Boolean) {
+        val profile = if (shareProfile) space.profile else "p_" + UUID.randomUUID().toString().replace("-", "_")
+        val sp = Space(
+            name = name.ifBlank { "Space" },
+            emoji = emoji.ifBlank { "🌐" },
+            color = PALETTE[state.spaces.size % PALETTE.size],
+            profile = profile,
+        )
+        update { it.copy(spaces = it.spaces + sp, activeSpace = sp.id, activeTab = null) }
+    }
+}

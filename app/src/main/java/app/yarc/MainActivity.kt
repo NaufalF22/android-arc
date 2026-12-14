@@ -1,0 +1,64 @@
+package app.yarc
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.File
+
+class UiState {
+    var bar by mutableStateOf<String?>(null) // command bar text; null = closed
+    var sidebar by mutableStateOf(true)
+    var newSpace by mutableStateOf(false)
+}
+
+class MainActivity : ComponentActivity() {
+    private lateinit var store: Store
+    private lateinit var pool: WebPool
+    private val ui = UiState()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = Store(File(filesDir, "state.json")).also { it.sweep() }
+        pool = WebPool(this, store)
+        handle(intent)
+        setContent { YarcApp(store, pool, ui) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(i: Intent?) {
+        if (i?.action == Intent.ACTION_VIEW) i.data?.let { store.openTab(it.toString()) }
+    }
+
+    override fun onPause() { super.onPause(); store.save() }
+
+    // Arc-style shortcuts, caught before the WebView sees them.
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_DOWN && (e.isCtrlPressed || e.isAltPressed)) {
+            val t = store.tab
+            val k = e.keyCode
+            when {
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_T -> ui.bar = ""
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_L -> ui.bar = t?.url ?: ""
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_W -> t?.let { pool.close(it.id) }
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_D ->
+                    t?.let { store.setKind(it.id, if (it.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED) }
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_S -> ui.sidebar = !ui.sidebar
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_R -> pool.current()?.reload()
+                e.isAltPressed && k in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->
+                    store.spaceAt(k - KeyEvent.KEYCODE_1)
+                else -> return super.dispatchKeyEvent(e)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(e)
+    }
+}
