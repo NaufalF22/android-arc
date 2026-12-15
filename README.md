@@ -12,6 +12,7 @@ Native Android port of the YARC / Arc-style browser UI: Kotlin + Jetpack Compose
 - Command bar: Ctrl+T (new tab / switch to open tab), Ctrl+L (edit URL).
 - Shortcuts: Ctrl+T/L/W/D/S/R, Alt+1..9. Long-press a tab for Pin / Favorite / Close.
 - State saved to `state.json`; Today tabs idle for 12 h are archived on launch.
+- Always browses as desktop Chrome (Linux UA + desktop client hints); there is no mobile mode.
 - Registers as a browser (http/https VIEW intent) so it can be set as default.
 
 ## Not done yet
