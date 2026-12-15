@@ -25,6 +25,8 @@ jobs:
           java-version: '17'
 
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
 
       # Installs Gradle 8.9 directly, so no gradle-wrapper.jar is needed in the repo.
       - uses: gradle/actions/setup-gradle@v4
