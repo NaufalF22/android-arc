@@ -82,7 +82,8 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
 
         CompositionLocalProvider(LocalContentColor provides fg) {
 
-        Box(Modifier.fillMaxSize().background(bg).systemBarsPadding()) {
+        Box(Modifier.fillMaxSize().background(bg)) {
+        Box(Modifier.fillMaxSize().systemBarsPadding()) {
         Row(Modifier.fillMaxSize()) {
             if (ui.sidebar && !s.settings.sidebarRight) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
             Box(
@@ -107,6 +108,7 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                 }
             }
             if (ui.sidebar && s.settings.sidebarRight) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
+        }
         }
         if (!ui.sidebar) EdgePeek(store, pool, ui, space, tab)
         }
@@ -171,6 +173,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             Nav("←") { pool.current()?.takeIf { it.canGoBack() }?.goBack() }
             Nav("→") { pool.current()?.takeIf { it.canGoForward() }?.goForward() }
             Nav("⟳") { pool.current()?.reload() }
+            Nav("⚙") { ui.settingsOpen = true }
             Spacer(Modifier.weight(1f))
             Nav(if (ui.sidebar) "☰" else "📌") { ui.sidebar = !ui.sidebar }
         }
@@ -236,7 +239,6 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                 )
             }
             Text("＋", Modifier.clip(CircleShape).clickable { ui.newSpace = true }.padding(8.dp))
-            Text("⚙", Modifier.clip(CircleShape).clickable { ui.settingsOpen = true }.padding(8.dp))
         }
     }
 }
@@ -280,7 +282,10 @@ private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: S
             color = MaterialTheme.colorScheme.surfaceVariant,
             shadowElevation = 12.dp,
         ) {
-            Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
+            Sidebar(
+                store, pool, ui, space, tab,
+                Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Vertical)),
+            )
         }
     }
 }
@@ -291,7 +296,7 @@ private fun SideButton(label: String, onClick: () -> Unit) =
 
 @Composable
 private fun Nav(label: String, onClick: () -> Unit) =
-    Text(label, Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp))
+    Text(label, Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp))
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -14,7 +14,7 @@ Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack 
 - Auto-hide sidebar: hide it with ☰ / Ctrl+S, then hover the left screen edge (mouse/touchpad) to slide it in; 📌 docks it again.
 - Resizable sidebar: drag its right edge (180-520 dp); the width is saved.
 - Colors follow Monet / Material You (Android 12+); text is picked to contrast with the background. Space switcher is centered at the bottom of the sidebar.
-- Settings (⚙ in the sidebar, or Ctrl+,): search engine, archive timing, theme, sidebar width/side, reduce motion, Spaces (rename, emoji, delete), shortcuts list, About.
+- Settings (⚙ next to reload, or Ctrl+,): search engine, archive timing, theme, sidebar width/side, reduce motion, Spaces (rename, emoji, delete), shortcuts list, About.
 - State saved to `state.json`; Today tabs idle for 12 h are archived on launch.
 - Registers as a browser (http/https VIEW intent) so it can be set as default.
 
