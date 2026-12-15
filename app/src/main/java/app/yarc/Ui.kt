@@ -4,6 +4,9 @@ import android.app.Activity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -51,7 +54,8 @@ fun YarcApp(store: Store, pool: WebPool, ui: UiState) {
         val activity = LocalContext.current as Activity
         val bg = Color(space.color).copy(alpha = .22f).compositeOver(MaterialTheme.colorScheme.background)
 
-        Row(Modifier.fillMaxSize().background(bg).systemBarsPadding()) {
+        Box(Modifier.fillMaxSize().background(bg).systemBarsPadding()) {
+        Row(Modifier.fillMaxSize()) {
             if (ui.sidebar) Sidebar(store, pool, ui, space, tab, Modifier.width(272.dp).fillMaxHeight())
             Box(
                 Modifier.weight(1f).fillMaxHeight().padding(6.dp)
@@ -76,6 +80,8 @@ fun YarcApp(store: Store, pool: WebPool, ui: UiState) {
                 if (!ui.sidebar) TextButton({ ui.sidebar = true }, Modifier.align(Alignment.TopStart)) { Text("☰") }
             }
         }
+        if (!ui.sidebar) EdgePeek(store, pool, ui, space, tab)
+        }
         ui.bar?.let { CommandBar(store, pool, ui, it) }
         if (ui.newSpace) NewSpaceDialog(store, ui)
         BackHandler(enabled = tab != null) {
@@ -94,7 +100,7 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
             Nav("→") { pool.current()?.takeIf { it.canGoForward() }?.goForward() }
             Nav("⟳") { pool.current()?.reload() }
             Spacer(Modifier.weight(1f))
-            Nav("☰") { ui.sidebar = false }
+            Nav(if (ui.sidebar) "☰" else "📌") { ui.sidebar = !ui.sidebar }
         }
         Surface(
             shape = RoundedCornerShape(10.dp), tonalElevation = 3.dp,
@@ -110,12 +116,10 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
         if (favs.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
                 favs.forEach { t ->
-                    val hover = hoverToOpen(t.id == active?.id) { store.selectTab(t.id) }
                     Text(
                         host(t.home ?: t.url).take(1).uppercase(),
                         Modifier.padding(end = 6.dp).clip(RoundedCornerShape(10.dp))
                             .background(if (t.id == active?.id) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant)
-                            .then(hover)
                             .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { store.setKind(t.id, Kind.TODAY) })
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
@@ -126,7 +130,7 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
         val pinned = space.tabs.filter { it.kind == Kind.PINNED }
         val today = space.tabs.filter { it.kind == Kind.TODAY }
         LazyColumn(Modifier.weight(1f)) {
-            items(pinned, key = { it.id }) { TabItem(store, pool, it, it.id == active?.id) }
+            items(pinned, key = { it.id }) { TabItem(store, pool, ui, it, it.id == active?.id) }
             if (pinned.isNotEmpty()) item { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +139,7 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
                     TextButton({ pool.clearToday() }) { Text("Clear") }
                 }
             }
-            items(today, key = { it.id }) { TabItem(store, pool, it, it.id == active?.id) }
+            items(today, key = { it.id }) { TabItem(store, pool, ui, it, it.id == active?.id) }
         }
 
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,20 +157,39 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
     }
 }
 
-private const val HOVER_OPEN_MS = 250L
-
-/** Mouse/touchpad only: resting the pointer on a tab for [HOVER_OPEN_MS] opens it. Touch never hovers. */
+/**
+ * Auto-hide sidebar. While the docked sidebar is hidden, an invisible strip on the left edge
+ * slides the sidebar in as an overlay when the mouse/touchpad pointer rests on it, and slides it
+ * away again once the pointer leaves. The 📌 button docks it. Touch uses the ☰ button instead.
+ */
 @Composable
-private fun hoverToOpen(selected: Boolean, onOpen: () -> Unit): Modifier {
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    LaunchedEffect(hovered, selected) {
-        if (hovered && !selected) {
-            delay(HOVER_OPEN_MS) // cancelled automatically if the pointer leaves first
-            onOpen()
+private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: Space, tab: Tab?) {
+    val stripSrc = remember { MutableInteractionSource() }
+    val panelSrc = remember { MutableInteractionSource() }
+    val onStrip by stripSrc.collectIsHoveredAsState()
+    val onPanel by panelSrc.collectIsHoveredAsState()
+    val want = onStrip || onPanel || ui.holdPeek
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(want) {
+        delay(if (want) 100L else 350L) // small delays avoid flicker when the pointer crosses edge <-> panel
+        show = want
+    }
+    Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(8.dp).hoverable(stripSrc))
+    AnimatedVisibility(
+        visible = show,
+        modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight(),
+        enter = slideInHorizontally { -it },
+        exit = slideOutHorizontally { -it },
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxHeight().hoverable(panelSrc),
+            shape = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shadowElevation = 12.dp,
+        ) {
+            Sidebar(store, pool, ui, space, tab, Modifier.width(272.dp).fillMaxHeight())
         }
     }
-    return Modifier.hoverable(source)
 }
 
 @Composable
@@ -175,14 +198,16 @@ private fun Nav(label: String, onClick: () -> Unit) =
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TabItem(store: Store, pool: WebPool, t: Tab, selected: Boolean) {
+private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: Boolean) {
     var menu by remember { mutableStateOf(false) }
-    val hover = hoverToOpen(selected) { store.selectTab(t.id) }
+    DisposableEffect(menu) {
+        if (menu) ui.holdPeek = true
+        onDispose { if (menu) ui.holdPeek = false }
+    }
     Box {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                 .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                .then(hover)
                 .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true })
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,

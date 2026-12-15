@@ -14,6 +14,7 @@ class UiState {
     var bar by mutableStateOf<String?>(null) // command bar text; null = closed
     var sidebar by mutableStateOf(true)
     var newSpace by mutableStateOf(false)
+    var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing
 }
 
 class MainActivity : ComponentActivity() {
