@@ -1,4 +1,4 @@
-package app.yarc
+package app.aarc
 
 import android.app.Activity
 import android.os.Build
@@ -54,7 +54,7 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 
 @Composable
-fun YarcApp(store: Store, pool: WebPool, ui: UiState) {
+fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
     val ctx = LocalContext.current
     val dark = isSystemInDarkTheme()
     val colors = when {

@@ -1,6 +1,6 @@
-# ARC browser style for Android (googlebook)
+# AARC (Android ARC-style browser)
 
-Native Android port of the Arc-style browser UI: Kotlin + Jetpack Compose + Android System WebView (Chromium).
+Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack Compose + Android System WebView (Chromium).
 
 ## Build
 1. Open this folder in **Android Studio** (Ladybug or newer, JDK 17). It reads `gradle/wrapper/gradle-wrapper.properties` and downloads Gradle 8.9. If you build from a terminal instead, run `gradle wrapper` once first (the wrapper jar is not included).
@@ -11,8 +11,10 @@ Native Android port of the Arc-style browser UI: Kotlin + Jetpack Compose + Andr
 - Spaces with isolated profiles (cookies, storage, cache) via `androidx.webkit` Profiles; optional "share profile".
 - Command bar: Ctrl+T (new tab / switch to open tab), Ctrl+L (edit URL).
 - Shortcuts: Ctrl+T/L/W/D/S/R, Alt+1..9. Long-press a tab for Pin / Favorite / Close.
+- Auto-hide sidebar: hide it with ☰ / Ctrl+S, then hover the left screen edge (mouse/touchpad) to slide it in; 📌 docks it again.
+- Resizable sidebar: drag its right edge (180-520 dp); the width is saved.
+- Colors follow Monet / Material You (Android 12+); text is picked to contrast with the background. Space switcher is centered at the bottom of the sidebar.
 - State saved to `state.json`; Today tabs idle for 12 h are archived on launch.
-- Always browses as desktop Chrome (Linux UA + desktop client hints); there is no mobile mode.
 - Registers as a browser (http/https VIEW intent) so it can be set as default.
 
 ## Not done yet

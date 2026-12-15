@@ -6,10 +6,10 @@ plugins {
 }
 
 android {
-    namespace = "app.yarc"
+    namespace = "app.aarc"
     compileSdk = 35
     defaultConfig {
-        applicationId = "app.yarc.android"
+        applicationId = "app.aarc.android"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

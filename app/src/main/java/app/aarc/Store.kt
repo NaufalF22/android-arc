@@ -1,4 +1,4 @@
-package app.yarc
+package app.aarc
 
 import android.net.Uri
 import androidx.compose.runtime.getValue

@@ -1,4 +1,4 @@
-package app.yarc
+package app.aarc
 
 import android.content.Intent
 import android.os.Bundle
@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         pool = WebPool(this, store)
         ui.sidebarWidth = store.state.sidebarDp
         handle(intent)
-        setContent { YarcApp(store, pool, ui) }
+        setContent { AarcApp(store, pool, ui) }
     }
 
     override fun onNewIntent(intent: Intent) {

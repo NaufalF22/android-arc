@@ -1,4 +1,4 @@
-package app.yarc
+package app.aarc
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -17,9 +17,29 @@ class WebPool(private val ctx: Context, private val store: Store) {
     private val views = HashMap<String, WebView>()
 
     // Always request desktop sites: desktop Linux Chrome UA, using the WebView's own Chrome version.
+    private val CHROME_MAJOR: String by lazy {
+        Regex("Chrome/(\\d+)").find(WebSettings.getDefaultUserAgent(ctx))?.groupValues?.get(1) ?: "131"
+    }
     private val DESKTOP_UA: String by lazy {
-        val major = Regex("Chrome/(\\d+)").find(WebSettings.getDefaultUserAgent(ctx))?.groupValues?.get(1) ?: "131"
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$CHROME_MAJOR.0.0.0 Safari/537.36"
+    }
+
+    // Client hints. The WebView default brand list contains "Android WebView", which Google's
+    // sign-in uses to refuse embedded browsers, so present the brands of desktop Chrome instead.
+    private fun desktopMetadata(): UserAgentMetadata {
+        val v = CHROME_MAJOR
+        fun brand(name: String, major: String) = UserAgentMetadata.BrandVersion.Builder()
+            .setBrand(name).setMajorVersion(major).setFullVersion("$major.0.0.0").build()
+        return UserAgentMetadata.Builder()
+            .setBrandVersionList(listOf(brand("Not_A Brand", "24"), brand("Chromium", v), brand("Google Chrome", v)))
+            .setFullVersion("$v.0.0.0")
+            .setPlatform("Linux")
+            .setPlatformVersion("6.5.0")
+            .setArchitecture("x86")
+            .setBitness(64)
+            .setModel("")
+            .setMobile(false)
+            .build()
     }
 
     fun view(tab: Tab, profile: String): WebView = views.getOrPut(tab.id) { create(tab, profile) }
@@ -55,8 +75,13 @@ class WebPool(private val ctx: Context, private val store: Store) {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
             WebSettingsCompat.setUserAgentMetadata(
                 settings,
-                UserAgentMetadata.Builder().setMobile(false).setPlatform("Linux").build(),
+                desktopMetadata(),
             )
+        }
+        // WebView adds "X-Requested-With: <package name>" to requests, which identifies this app to
+        // Google. An empty allow-list stops it being sent to any site.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
         }
         webViewClient = object : WebViewClient() {
             override fun doUpdateVisitedHistory(v: WebView, url: String, isReload: Boolean) {
