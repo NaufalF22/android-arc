@@ -49,7 +49,7 @@ data class Space(
     val name: String,
     val emoji: String = "🌐",
     val color: Long = 0xFF6750A4,
-    val profile: String, // WebView profile name; Spaces may share one
+    val profile: String, // Gecko context id (profile); Spaces may share one
     val tabs: List<Tab> = emptyList(),
 )
 
@@ -110,6 +110,18 @@ class Store(private val file: File) {
             )
         }
     }
+
+    /** Adds an already-built tab (e.g. a popup opened by a page) and makes it the active one. */
+    fun addTab(t: Tab) = update { s ->
+        s.copy(
+            spaces = s.spaces.map { if (it.id == s.activeSpace) it.copy(tabs = listOf(t) + it.tabs) else it },
+            activeTab = t.id,
+        )
+    }
+
+    fun relocated(id: String, url: String) = mapTab(id) { it.copy(url = url) }
+
+    fun retitle(id: String, title: String) = mapTab(id) { it.copy(title = title) }
 
     fun selectTab(id: String) {
         val sp = state.spaces.firstOrNull { x -> x.tabs.any { it.id == id } } ?: return

@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() { super.onPause(); store.save() }
 
-    // Arc-style shortcuts, caught before the WebView sees them.
+    // Arc-style shortcuts, caught before the page sees them.
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (e.action == KeyEvent.ACTION_DOWN && (e.isCtrlPressed || e.isAltPressed)) {
             val t = store.tab
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_D ->
                     t?.let { store.setKind(it.id, if (it.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED) }
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_S -> ui.sidebar = !ui.sidebar
-                e.isCtrlPressed && k == KeyEvent.KEYCODE_R -> pool.current()?.reload()
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_R -> pool.reload()
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_COMMA -> ui.settingsOpen = true
                 e.isAltPressed && k in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->
                     store.spaceAt(k - KeyEvent.KEYCODE_1)

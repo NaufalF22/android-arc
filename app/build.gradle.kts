@@ -14,7 +14,10 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // GeckoView ships big native libs per CPU type: keep only the ones a Googlebook/phone uses
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -29,6 +32,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261204170453")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 }

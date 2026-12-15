@@ -2,6 +2,7 @@ package app.aarc
 
 import android.app.Activity
 import android.os.Build
+import org.mozilla.geckoview.GeckoView
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -92,16 +93,10 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
             ) {
                 if (tab != null) {
                     AndroidView(
-                        factory = { FrameLayout(it) },
+                        factory = { GeckoView(it).also { gv -> pool.host = gv } },
                         modifier = Modifier.fillMaxSize(),
-                        update = { frame ->
-                            val w = pool.view(tab, space.profile)
-                            if (frame.getChildAt(0) !== w) {
-                                frame.removeAllViews()
-                                (w.parent as? ViewGroup)?.removeView(w)
-                                frame.addView(w, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                            }
-                        },
+                        update = { pool.show(tab, space.profile) },
+                        onRelease = { gv -> if (pool.host === gv) pool.host = null; gv.releaseSession() },
                     )
                 } else {
                     Text("Press Ctrl+T to open a tab", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurface)
@@ -116,8 +111,7 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
         if (ui.newSpace) NewSpaceDialog(store, ui)
         if (ui.settingsOpen) SettingsSheet(store, pool, ui)
         BackHandler(enabled = tab != null) {
-            val w = pool.current()
-            if (w?.canGoBack() == true) w.goBack() else activity.moveTaskToBack(true)
+            if (pool.canGoBack()) pool.back() else activity.moveTaskToBack(true)
         }
         }
     }
@@ -170,9 +164,9 @@ private fun ResizeHandle(store: Store, ui: UiState, right: Boolean, m: Modifier)
 private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?, m: Modifier) {
     Column(m.padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Nav("←") { pool.current()?.takeIf { it.canGoBack() }?.goBack() }
-            Nav("→") { pool.current()?.takeIf { it.canGoForward() }?.goForward() }
-            Nav("⟳") { pool.current()?.reload() }
+            Nav("←") { if (pool.canGoBack()) pool.back() }
+            Nav("→") { if (pool.canGoForward()) pool.forward() }
+            Nav("⟳") { pool.reload() }
             Nav("⚙") { ui.settingsOpen = true }
             Spacer(Modifier.weight(1f))
             Nav(if (ui.sidebar) "☰" else "📌") { ui.sidebar = !ui.sidebar }
@@ -343,8 +337,7 @@ fun CommandBar(store: Store, pool: WebPool, ui: UiState, initial: String) {
     fun go(text: String) {
         if (text.isBlank()) return
         val url = normalize(text, store.state.settings.searchEngine)
-        val w = pool.current()
-        if (editing && w != null) w.loadUrl(url) else store.openTab(url)
+        if (!(editing && pool.load(url))) store.openTab(url)
         ui.bar = null
     }
 

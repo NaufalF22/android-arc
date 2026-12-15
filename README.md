@@ -1,6 +1,6 @@
 # AARC (Android ARC-style browser)
 
-Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack Compose + Android System WebView (Chromium).
+Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack Compose + GeckoView (Firefox's engine, which Google sign-in accepts).
 
 ## Build
 1. Open this folder in **Android Studio** (Ladybug or newer, JDK 17). It reads `gradle/wrapper/gradle-wrapper.properties` and downloads Gradle 8.9. If you build from a terminal instead, run `gradle wrapper` once first (the wrapper jar is not included).
@@ -8,7 +8,7 @@ Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack 
 
 ## What works
 - Vertical sidebar: back/forward/reload, URL pill, Favorites, Pinned, Today, Clear.
-- Spaces with isolated profiles (cookies, storage, cache) via `androidx.webkit` Profiles; optional "share profile".
+- Spaces with isolated profiles (cookies, storage, cache) via Gecko context ids; optional "share profile".
 - Command bar: Ctrl+T (new tab / switch to open tab), Ctrl+L (edit URL).
 - Shortcuts: Ctrl+T/L/W/D/S/R, Alt+1..9. Long-press a tab for Pin / Favorite / Close.
 - Auto-hide sidebar: hide it with ☰ / Ctrl+S, then hover the left screen edge (mouse/touchpad) to slide it in; 📌 docks it again.
@@ -19,8 +19,8 @@ Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack 
 - Registers as a browser (http/https VIEW intent) so it can be set as default.
 
 ## Not done yet
-Arc import (`StorableSidebar.json`), archive/history UI, split view, Peek, ad blocking (`shouldInterceptRequest` + filter lists), favicons, downloads, permission prompts, popups/new-window handling, extensions (WebView has none).
+Arc import (`StorableSidebar.json`), archive/history UI, split view, Peek, ad blocking (`shouldInterceptRequest` + filter lists), favicons, downloads, permission prompts, popups/new-window handling, JS prompts/file pickers/downloads (GeckoView needs delegates for them), WebExtensions.
 
 ## Notes
-- Profiles need a recent WebView (`WebViewFeature.MULTI_PROFILE`); otherwise all Spaces share one profile.
+- Each Space's profile is a Gecko context id: separate cookies, storage and cache.
 - Not compiled or tested yet; fix any build errors from Android Studio and send them back.

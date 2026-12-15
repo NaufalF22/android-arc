@@ -1,53 +1,111 @@
 package app.aarc
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.webkit.ProfileStore
-import androidx.webkit.UserAgentMetadata
-import androidx.webkit.WebSettingsCompat
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
 
-/** Keeps one live WebView per open tab. Each Space's profile isolates cookies/storage/cache. */
+// GeckoRuntime can only be created once per process.
+private var sharedRuntime: GeckoRuntime? = null
+private fun runtime(ctx: Context): GeckoRuntime =
+    sharedRuntime ?: GeckoRuntime.create(ctx.applicationContext).also { sharedRuntime = it }
+
+/**
+ * One live GeckoSession per open tab (Firefox's engine, so Google accepts the sign-in).
+ * A Space's profile name is passed to Gecko as the session "context id": each context id gets
+ * its own cookies, storage and cache. Pages always load in desktop mode.
+ */
 class WebPool(private val ctx: Context, private val store: Store) {
-    private val views = HashMap<String, WebView>()
+    private val rt get() = runtime(ctx)
+    private val sessions = HashMap<String, GeckoSession>()
+    private val canBack = HashMap<String, Boolean>()
+    private val canFwd = HashMap<String, Boolean>()
 
-    // Always request desktop sites: desktop Linux Chrome UA, using the WebView's own Chrome version.
-    private val CHROME_MAJOR: String by lazy {
-        Regex("Chrome/(\\d+)").find(WebSettings.getDefaultUserAgent(ctx))?.groupValues?.get(1) ?: "131"
-    }
-    private val DESKTOP_UA: String by lazy {
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$CHROME_MAJOR.0.0.0 Safari/537.36"
-    }
+    /** The GeckoView currently on screen (set by the Compose host). */
+    var host: GeckoView? = null
 
-    // Client hints. The WebView default brand list contains "Android WebView", which Google's
-    // sign-in uses to refuse embedded browsers, so present the brands of desktop Chrome instead.
-    private fun desktopMetadata(): UserAgentMetadata {
-        val v = CHROME_MAJOR
-        fun brand(name: String, major: String) = UserAgentMetadata.BrandVersion.Builder()
-            .setBrand(name).setMajorVersion(major).setFullVersion("$major.0.0.0").build()
-        return UserAgentMetadata.Builder()
-            .setBrandVersionList(listOf(brand("Not_A Brand", "24"), brand("Chromium", v), brand("Google Chrome", v)))
-            .setFullVersion("$v.0.0.0")
-            .setPlatform("Linux")
-            .setPlatformVersion("6.5.0")
-            .setArchitecture("x86")
-            .setBitness(64)
-            .setModel("")
-            .setMobile(false)
+    private fun newSession(profile: String) = GeckoSession(
+        GeckoSessionSettings.Builder()
+            .contextId(profile)
+            .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_DESKTOP)
+            .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_DESKTOP)
             .build()
+    )
+
+    private fun session(tab: Tab, profile: String): GeckoSession = sessions.getOrPut(tab.id) {
+        newSession(profile).also {
+            wire(tab.id, profile, it)
+            it.open(rt)
+            it.loadUri(tab.url)
+        }
     }
 
-    fun view(tab: Tab, profile: String): WebView = views.getOrPut(tab.id) { create(tab, profile) }
+    /** Shows [tab] in the on-screen GeckoView, creating its session on first use. */
+    fun show(tab: Tab, profile: String) {
+        val gv = host ?: return
+        val s = session(tab, profile)
+        if (gv.session !== s) {
+            if (gv.session != null) gv.releaseSession()
+            gv.setSession(s)
+        }
+    }
 
-    fun current(): WebView? = store.tab?.let { views[it.id] }
+    private fun wire(id: String, profile: String, s: GeckoSession) {
+        // Set before open() (works around a GeckoView bug).
+        s.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                if (!title.isNullOrBlank()) store.retitle(id, title)
+            }
+            override fun onCloseRequest(session: GeckoSession) { close(id) } // window.close()
+        }
+        s.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onLocationChange(
+                session: GeckoSession,
+                url: String?,
+                perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
+                hasUserGesture: Boolean,
+            ) {
+                if (url != null) store.relocated(id, url)
+            }
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { canBack[id] = canGoBack }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { canFwd[id] = canGoForward }
+
+            // window.open(): Google sign-in popups need a real child window that keeps its opener,
+            // so hand Gecko a new session and show it as a new tab.
+            override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+                val child = newSession(profile)
+                val tab = Tab(url = uri)
+                sessions[tab.id] = child
+                wire(tab.id, profile, child)
+                store.addTab(tab)
+                return GeckoResult.fromValue(child)
+            }
+        }
+    }
+
+    private fun current(): GeckoSession? = store.tab?.let { sessions[it.id] }
+
+    fun canGoBack(): Boolean = store.tab?.let { canBack[it.id] } == true
+    fun canGoForward(): Boolean = store.tab?.let { canFwd[it.id] } == true
+    fun back() { current()?.goBack(true) }
+    fun forward() { current()?.goForward(true) }
+    fun reload() { current()?.reload() }
+
+    /** Loads [url] in the active tab. Returns false if there is no live tab. */
+    fun load(url: String): Boolean {
+        val s = current() ?: return false
+        s.loadUri(url)
+        return true
+    }
 
     fun drop(id: String) {
-        views.remove(id)?.let { it.stopLoading(); it.destroy() }
+        val s = sessions.remove(id) ?: return
+        host?.takeIf { it.session === s }?.releaseSession()
+        s.close()
+        canBack.remove(id)
+        canFwd.remove(id)
     }
 
     fun close(id: String) { store.closeTab(id); drop(id) }
@@ -58,52 +116,8 @@ class WebPool(private val ctx: Context, private val store: Store) {
         val ids = store.state.spaces.firstOrNull { it.id == id }?.tabs?.map { it.id } ?: return
         val orphan = store.deleteSpace(id)
         ids.forEach { drop(it) }
-        if (orphan != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            runCatching { ProfileStore.getInstance().deleteProfile(orphan) }
-        }
+        if (orphan != null) runCatching { rt.storageController.clearDataForSessionContext(orphan) }
     }
 
     fun clearToday() { store.clearToday().forEach { drop(it) } }
-
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun create(tab: Tab, profile: String): WebView = WebView(ctx).apply {
-        // Must happen before the first load. Falls back to the shared default profile if unsupported.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            ProfileStore.getInstance().getOrCreateProfile(profile)
-            WebViewCompat.setProfile(this, profile)
-        }
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-            userAgentString = DESKTOP_UA
-        }
-        // Client hints (sec-ch-ua-*) must also say "desktop", or sites still detect Android/mobile.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-            WebSettingsCompat.setUserAgentMetadata(
-                settings,
-                desktopMetadata(),
-            )
-        }
-        // WebView adds "X-Requested-With: <package name>" to requests, which identifies this app to
-        // Google. An empty allow-list stops it being sent to any site.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
-        }
-        webViewClient = object : WebViewClient() {
-            override fun doUpdateVisitedHistory(v: WebView, url: String, isReload: Boolean) {
-                store.navigated(tab.id, url, v.title ?: "")
-            }
-        }
-        webChromeClient = object : WebChromeClient() {
-            override fun onReceivedTitle(v: WebView, title: String) {
-                store.navigated(tab.id, v.url ?: tab.url, title)
-            }
-        }
-        loadUrl(tab.url)
-    }
 }
