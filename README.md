@@ -1,6 +1,6 @@
-# YARC for Android (scaffold)
+# ARC browser style for Android (googlebook)
 
-Native Android port of the YARC / Arc-style browser UI: Kotlin + Jetpack Compose + Android System WebView (Chromium).
+Native Android port of the Arc-style browser UI: Kotlin + Jetpack Compose + Android System WebView (Chromium).
 
 ## Build
 1. Open this folder in **Android Studio** (Ladybug or newer, JDK 17). It reads `gradle/wrapper/gradle-wrapper.properties` and downloads Gradle 8.9. If you build from a terminal instead, run `gradle wrapper` once first (the wrapper jar is not included).
