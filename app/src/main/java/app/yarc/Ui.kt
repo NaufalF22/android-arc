@@ -9,6 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
 
 @Composable
 fun YarcApp(store: Store, pool: WebPool, ui: UiState) {
@@ -106,10 +110,12 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
         if (favs.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
                 favs.forEach { t ->
+                    val hover = hoverToOpen(t.id == active?.id) { store.selectTab(t.id) }
                     Text(
                         host(t.home ?: t.url).take(1).uppercase(),
                         Modifier.padding(end = 6.dp).clip(RoundedCornerShape(10.dp))
                             .background(if (t.id == active?.id) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant)
+                            .then(hover)
                             .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { store.setKind(t.id, Kind.TODAY) })
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
@@ -147,6 +153,22 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
     }
 }
 
+private const val HOVER_OPEN_MS = 250L
+
+/** Mouse/touchpad only: resting the pointer on a tab for [HOVER_OPEN_MS] opens it. Touch never hovers. */
+@Composable
+private fun hoverToOpen(selected: Boolean, onOpen: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    LaunchedEffect(hovered, selected) {
+        if (hovered && !selected) {
+            delay(HOVER_OPEN_MS) // cancelled automatically if the pointer leaves first
+            onOpen()
+        }
+    }
+    return Modifier.hoverable(source)
+}
+
 @Composable
 private fun Nav(label: String, onClick: () -> Unit) =
     Text(label, Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp))
@@ -155,10 +177,12 @@ private fun Nav(label: String, onClick: () -> Unit) =
 @Composable
 private fun TabItem(store: Store, pool: WebPool, t: Tab, selected: Boolean) {
     var menu by remember { mutableStateOf(false) }
+    val hover = hoverToOpen(selected) { store.selectTab(t.id) }
     Box {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                 .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                .then(hover)
                 .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true })
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
