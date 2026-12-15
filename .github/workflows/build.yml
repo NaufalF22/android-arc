@@ -37,17 +37,17 @@ jobs:
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk "yarc-android-debug-${GITHUB_SHA::7}.apk"
+        run: cp app/build/outputs/apk/debug/app-debug.apk "aarc-android-debug-${GITHUB_SHA::7}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: yarc-android-debug
-          path: yarc-android-debug-*.apk
+          name: aarc-android-debug
+          path: aarc-android-debug-*.apk
           if-no-files-found: error
 
       - name: Attach APK to GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: yarc-android-debug-*.apk
+          files: aarc-android-debug-*.apk
           generate_release_notes: true

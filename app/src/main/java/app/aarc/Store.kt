@@ -13,6 +13,26 @@ import java.util.UUID
 
 enum class Kind { TODAY, PINNED, FAV }
 
+@Serializable enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+@Serializable
+enum class SearchEngine(val label: String, val url: String) {
+    GOOGLE("Google", "https://www.google.com/search?q=%s"),
+    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+    BING("Bing", "https://www.bing.com/search?q=%s"),
+    KAGI("Kagi", "https://kagi.com/search?q=%s"),
+    BRAVE("Brave Search", "https://search.brave.com/search?q=%s"),
+}
+
+@Serializable
+data class AppSettings(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
+    val archiveAfterHours: Int = 12, // 0 = never
+    val sidebarRight: Boolean = false,
+    val reduceMotion: Boolean = false,
+)
+
 @Serializable
 data class Tab(
     val id: String = UUID.randomUUID().toString(),
@@ -40,6 +60,7 @@ data class AppState(
     val activeTab: String? = null,
     val archive: List<Tab> = emptyList(),
     val sidebarDp: Float = 272f,
+    val settings: AppSettings = AppSettings(),
 )
 
 private val PALETTE = longArrayOf(0xFF6750A4, 0xFF1E88E5, 0xFF43A047, 0xFFFB8C00, 0xFFE53935)
@@ -49,12 +70,12 @@ private fun now() = System.currentTimeMillis()
 fun host(u: String?): String =
     runCatching { Uri.parse(u).host?.removePrefix("www.") }.getOrNull() ?: (u ?: "")
 
-fun normalize(q: String): String {
+fun normalize(q: String, engine: SearchEngine = SearchEngine.GOOGLE): String {
     val s = q.trim()
     return when {
         s.startsWith("http://") || s.startsWith("https://") -> s
         !s.contains(' ') && s.contains('.') -> "https://$s"
-        else -> "https://www.google.com/search?q=" + Uri.encode(s)
+        else -> engine.url.replace("%s", Uri.encode(s))
     }
 }
 
@@ -105,6 +126,28 @@ class Store(private val file: File) {
 
     fun setSidebarWidth(dp: Float) = update { it.copy(sidebarDp = dp) }
 
+    fun setSettings(f: (AppSettings) -> AppSettings) = update { it.copy(settings = f(it.settings)) }
+
+    fun editSpace(id: String, name: String? = null, emoji: String? = null) = update { s ->
+        s.copy(spaces = s.spaces.map { if (it.id == id) it.copy(name = name ?: it.name, emoji = emoji ?: it.emoji) else it })
+    }
+
+    /** Removes a Space (never the last one). Returns its profile name if no other Space shares it. */
+    fun deleteSpace(id: String): String? {
+        if (state.spaces.size <= 1) return null
+        val gone = state.spaces.firstOrNull { it.id == id } ?: return null
+        val rest = state.spaces.filter { it.id != id }
+        update { s ->
+            val next = if (s.activeSpace == id) rest.first() else rest.first { it.id == s.activeSpace }
+            s.copy(
+                spaces = rest,
+                activeSpace = next.id,
+                activeTab = if (s.activeSpace == id) next.tabs.maxByOrNull { it.lastActive }?.id else s.activeTab,
+            )
+        }
+        return if (rest.none { it.profile == gone.profile }) gone.profile else null
+    }
+
     fun navigated(id: String, url: String, title: String) =
         mapTab(id) { t -> t.copy(url = url, title = title.ifBlank { t.title }) }
 
@@ -145,9 +188,11 @@ class Store(private val file: File) {
         return ids
     }
 
-    /** Auto-archive Today tabs not used for [hours] (the active tab is kept). */
-    fun sweep(hours: Long = 12) {
-        val cut = now() - hours * 3_600_000
+    /** Auto-archive Today tabs not used for the configured time (the active tab is kept). 0 = never. */
+    fun sweep() {
+        val hours = state.settings.archiveAfterHours
+        if (hours <= 0) return
+        val cut = now() - hours * 3_600_000L
         update { s ->
             val gone = mutableListOf<Tab>()
             val spaces = s.spaces.map { x ->

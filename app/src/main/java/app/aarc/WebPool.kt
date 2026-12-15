@@ -52,6 +52,17 @@ class WebPool(private val ctx: Context, private val store: Store) {
 
     fun close(id: String) { store.closeTab(id); drop(id) }
 
+    /** Deletes a Space: closes its tabs and, if no other Space shares the profile, wipes its site data. */
+    fun deleteSpace(id: String) {
+        if (store.state.spaces.size <= 1) return
+        val ids = store.state.spaces.firstOrNull { it.id == id }?.tabs?.map { it.id } ?: return
+        val orphan = store.deleteSpace(id)
+        ids.forEach { drop(it) }
+        if (orphan != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            runCatching { ProfileStore.getInstance().deleteProfile(orphan) }
+        }
+    }
+
     fun clearToday() { store.clearToday().forEach { drop(it) } }
 
     @SuppressLint("SetJavaScriptEnabled")

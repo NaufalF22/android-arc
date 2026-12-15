@@ -6,6 +6,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -56,7 +58,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
     val ctx = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    val system = isSystemInDarkTheme()
+    val dark = when (store.state.settings.theme) {
+        ThemeMode.SYSTEM -> system
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
     val colors = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
@@ -77,7 +84,7 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
 
         Box(Modifier.fillMaxSize().background(bg).systemBarsPadding()) {
         Row(Modifier.fillMaxSize()) {
-            if (ui.sidebar) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
+            if (ui.sidebar && !s.settings.sidebarRight) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
             Box(
                 Modifier.weight(1f).fillMaxHeight().padding(6.dp)
                     .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
@@ -99,11 +106,13 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                     Text("Press Ctrl+T to open a tab", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurface)
                 }
             }
+            if (ui.sidebar && s.settings.sidebarRight) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
         }
         if (!ui.sidebar) EdgePeek(store, pool, ui, space, tab)
         }
         ui.bar?.let { CommandBar(store, pool, ui, it) }
         if (ui.newSpace) NewSpaceDialog(store, ui)
+        if (ui.settingsOpen) SettingsSheet(store, pool, ui)
         BackHandler(enabled = tab != null) {
             val w = pool.current()
             if (w?.canGoBack() == true) w.goBack() else activity.moveTaskToBack(true)
@@ -117,7 +126,8 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
 fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?, m: Modifier) {
     Box(m.width(ui.sidebarWidth.dp)) {
         SidebarContent(store, pool, ui, space, active, Modifier.fillMaxSize())
-        ResizeHandle(store, ui, Modifier.align(Alignment.CenterEnd))
+        val right = store.state.settings.sidebarRight
+        ResizeHandle(store, ui, right, Modifier.align(if (right) Alignment.CenterStart else Alignment.CenterEnd))
     }
 }
 
@@ -125,7 +135,7 @@ private const val MIN_SIDEBAR_DP = 180f
 private const val MAX_SIDEBAR_DP = 520f
 
 @Composable
-private fun ResizeHandle(store: Store, ui: UiState, m: Modifier) {
+private fun ResizeHandle(store: Store, ui: UiState, right: Boolean, m: Modifier) {
     val density = LocalDensity.current
     val src = remember { MutableInteractionSource() }
     val hovered by src.collectIsHoveredAsState()
@@ -137,13 +147,13 @@ private fun ResizeHandle(store: Store, ui: UiState, m: Modifier) {
             .draggable(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { px ->
-                    ui.sidebarWidth = (ui.sidebarWidth + px / density.density).coerceIn(MIN_SIDEBAR_DP, MAX_SIDEBAR_DP)
+                    ui.sidebarWidth = (ui.sidebarWidth + (if (right) -px else px) / density.density).coerceIn(MIN_SIDEBAR_DP, MAX_SIDEBAR_DP)
                 },
                 // Keep the floating sidebar from sliding away if the pointer outruns it mid-drag.
                 onDragStarted = { dragging = true; ui.holdPeek = true },
                 onDragStopped = { dragging = false; ui.holdPeek = false; store.setSidebarWidth(ui.sidebarWidth) },
             ),
-        contentAlignment = Alignment.CenterEnd,
+        contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd,
     ) {
         Box(
             Modifier.fillMaxHeight().width(2.dp).background(
@@ -226,6 +236,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                 )
             }
             Text("＋", Modifier.clip(CircleShape).clickable { ui.newSpace = true }.padding(8.dp))
+            Text("⚙", Modifier.clip(CircleShape).clickable { ui.settingsOpen = true }.padding(8.dp))
         }
     }
 }
@@ -243,6 +254,8 @@ private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: S
     val panelSrc = remember { MutableInteractionSource() }
     val onStrip by stripSrc.collectIsHoveredAsState()
     val onPanel by panelSrc.collectIsHoveredAsState()
+    val right = store.state.settings.sidebarRight
+    val calm = store.state.settings.reduceMotion
     val want = onStrip || onPanel || ui.holdPeek
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(want) {
@@ -250,20 +263,20 @@ private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: S
         show = want
     }
     Box(
-        Modifier.align(Alignment.CenterStart).fillMaxHeight().width(EDGE_TRIGGER_WIDTH)
+        Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight().width(EDGE_TRIGGER_WIDTH)
             .hoverable(stripSrc)
             // Touch screens can't hover: tapping the edge docks the sidebar.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { ui.sidebar = true }
     )
     AnimatedVisibility(
         visible = show,
-        modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight(),
-        enter = slideInHorizontally { -it },
-        exit = slideOutHorizontally { -it },
+        modifier = Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight(),
+        enter = if (calm) EnterTransition.None else slideInHorizontally { if (right) it else -it },
+        exit = if (calm) ExitTransition.None else slideOutHorizontally { if (right) it else -it },
     ) {
         Surface(
             modifier = Modifier.fillMaxHeight().hoverable(panelSrc),
-            shape = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp),
+            shape = if (right) RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp) else RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
             shadowElevation = 12.dp,
         ) {
@@ -324,7 +337,7 @@ fun CommandBar(store: Store, pool: WebPool, ui: UiState, initial: String) {
 
     fun go(text: String) {
         if (text.isBlank()) return
-        val url = normalize(text)
+        val url = normalize(text, store.state.settings.searchEngine)
         val w = pool.current()
         if (editing && w != null) w.loadUrl(url) else store.openTab(url)
         ui.bar = null

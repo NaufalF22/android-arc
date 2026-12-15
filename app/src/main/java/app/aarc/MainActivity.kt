@@ -14,6 +14,7 @@ class UiState {
     var bar by mutableStateOf<String?>(null) // command bar text; null = closed
     var sidebar by mutableStateOf(true)
     var newSpace by mutableStateOf(false)
+    var settingsOpen by mutableStateOf(false)
     var sidebarWidth by mutableStateOf(272f) // dp; saved in AppState when a drag ends
     var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing
 }
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
                     t?.let { store.setKind(it.id, if (it.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED) }
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_S -> ui.sidebar = !ui.sidebar
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_R -> pool.current()?.reload()
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_COMMA -> ui.settingsOpen = true
                 e.isAltPressed && k in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->
                     store.spaceAt(k - KeyEvent.KEYCODE_1)
                 else -> return super.dispatchKeyEvent(e)
