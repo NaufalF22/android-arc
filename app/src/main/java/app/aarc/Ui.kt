@@ -1,6 +1,10 @@
 package app.aarc
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import android.os.Build
 import org.mozilla.geckoview.GeckoView
 import android.view.ViewGroup
@@ -91,7 +95,7 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                 Modifier.weight(1f).fillMaxHeight().padding(6.dp)
                     .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
             ) {
-                if (tab != null) {
+                if (tab != null && tab.url != START_URL) {
                     AndroidView(
                         factory = { GeckoView(it).also { gv -> pool.host = gv } },
                         modifier = Modifier.fillMaxSize(),
@@ -99,13 +103,13 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                         onRelease = { gv -> if (pool.host === gv) pool.host = null; gv.releaseSession() },
                     )
                 } else {
-                    Text("Press Ctrl+T to open a tab", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurface)
+                    StartPage(store, space, tab)
                 }
             }
             if (ui.sidebar && s.settings.sidebarRight) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
         }
         }
-        if (!ui.sidebar) EdgePeek(store, pool, ui, space, tab)
+        if (!ui.sidebar) EdgePeek(store, pool, ui, space, tab, bg)
         }
         ui.bar?.let { CommandBar(store, pool, ui, it) }
         if (ui.newSpace) NewSpaceDialog(store, ui)
@@ -171,14 +175,22 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             Spacer(Modifier.weight(1f))
             Nav(if (ui.sidebar) "☰" else "📌") { ui.sidebar = !ui.sidebar }
         }
+        val ctx = LocalContext.current
+        val shownUrl = active?.url?.takeIf { it != START_URL }
         Surface(
             shape = RoundedCornerShape(10.dp), tonalElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable { ui.bar = active?.url ?: "" },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         ) {
-            Text(
-                if (active == null) "Search or enter URL" else host(active.url),
-                Modifier.padding(10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (active == null) "Search or enter URL" else host(active.url),
+                    Modifier.weight(1f).clickable { ui.bar = shownUrl ?: "" }.padding(10.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (shownUrl != null) {
+                    Text("📋", Modifier.clip(CircleShape).clickable { copyLink(ctx, shownUrl) }.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
+            }
         }
 
         val favs = space.tabs.filter { it.kind == Kind.FAV }
@@ -209,7 +221,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
 
         // Today tabs (scrolls)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SideButton("＋ New Tab") { ui.bar = "" }
+            SideButton("＋ New Tab") { store.openTab(START_URL, "New Tab") }
             Spacer(Modifier.weight(1f))
             SideButton("Clear") { pool.clearToday() }
         }
@@ -245,7 +257,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
 private val EDGE_TRIGGER_WIDTH = 24.dp // width of the invisible hover zone on the left screen edge
 
 @Composable
-private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: Space, tab: Tab?) {
+private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: Space, tab: Tab?, frame: Color) {
     val stripSrc = remember { MutableInteractionSource() }
     val panelSrc = remember { MutableInteractionSource() }
     val onStrip by stripSrc.collectIsHoveredAsState()
@@ -273,7 +285,7 @@ private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: S
         Surface(
             modifier = Modifier.fillMaxHeight().hoverable(panelSrc),
             shape = if (right) RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp) else RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
+            color = frame, // Monet frame colour (text colour comes from the app-wide contrast pick)
             shadowElevation = 12.dp,
         ) {
             Sidebar(
@@ -337,7 +349,12 @@ fun CommandBar(store: Store, pool: WebPool, ui: UiState, initial: String) {
     fun go(text: String) {
         if (text.isBlank()) return
         val url = normalize(text, store.state.settings.searchEngine)
-        if (!(editing && pool.load(url))) store.openTab(url)
+        val cur = store.tab
+        when {
+            cur != null && cur.url == START_URL -> store.relocated(cur.id, url)
+            editing && pool.load(url) -> {}
+            else -> store.openTab(url)
+        }
         ui.bar = null
     }
 
@@ -367,6 +384,87 @@ fun CommandBar(store: Store, pool: WebPool, ui: UiState, initial: String) {
                 }
             }
         }
+    }
+}
+
+private fun copyLink(ctx: Context, url: String) {
+    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+        .setPrimaryClip(ClipData.newPlainText("Link", url))
+    Toast.makeText(ctx, "Link copied", Toast.LENGTH_SHORT).show()
+}
+
+/** New-tab page (also the empty state): search box, this Space's pinned/favorite sites, recently closed tabs. */
+@Composable
+private fun StartPage(store: Store, space: Space, tab: Tab?) {
+    val engine = store.state.settings.searchEngine
+    var q by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    fun go(text: String) {
+        if (text.isBlank()) return
+        val url = normalize(text, engine)
+        if (tab != null && tab.url == START_URL) store.relocated(tab.id, url) else store.openTab(url)
+    }
+
+    val sites = space.tabs.filter { it.kind != Kind.TODAY && it.url != START_URL }
+    val recent = store.state.archive.filter { it.url != START_URL }.take(6)
+
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(32.dp))
+            Text(space.emoji, style = MaterialTheme.typography.displayMedium)
+            Text("AARC", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.headlineMedium)
+            Text(space.name, color = LocalContentColor.current.copy(alpha = .65f))
+            OutlinedTextField(
+                value = q, onValueChange = { q = it }, singleLine = true,
+                modifier = Modifier.padding(top = 24.dp).widthIn(max = 560.dp).fillMaxWidth().focusRequester(focus),
+                shape = RoundedCornerShape(28.dp),
+                placeholder = { Text("Search ${engine.label} or enter a URL") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, keyboardType = KeyboardType.Uri),
+                keyboardActions = KeyboardActions(onGo = { go(q) }),
+            )
+            if (sites.isNotEmpty()) {
+                StartSection("Pinned and favorites") {
+                    sites.forEach { t ->
+                        StartTile(host(t.home ?: t.url).take(1).uppercase(), t.title.ifBlank { host(t.url) }) { store.selectTab(t.id) }
+                    }
+                }
+            }
+            if (recent.isNotEmpty()) {
+                StartSection("Recently closed") {
+                    recent.forEach { t ->
+                        StartTile(host(t.url).take(1).uppercase(), t.title.ifBlank { host(t.url) }) { go(t.url) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartSection(title: String, tiles: @Composable RowScope.() -> Unit) {
+    Text(
+        title, Modifier.padding(top = 28.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.labelLarge, color = LocalContentColor.current.copy(alpha = .65f),
+    )
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) { tiles() }
+}
+
+@Composable
+private fun StartTile(letter: String, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier.width(88.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) { Text(letter, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.titleMedium) }
+        Text(label, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
     }
 }
 

@@ -2,6 +2,8 @@ package app.aarc
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,40 +41,95 @@ private val SHORTCUTS = listOf(
     "Ctrl+," to "Settings",
 )
 
+/** True when the window is narrow (phone / split screen): the sheet goes near full screen with a tab strip. */
+private val LocalCompact = compositionLocalOf { false }
+
 @Composable
 fun SettingsSheet(store: Store, pool: WebPool, ui: UiState) {
     var section by remember { mutableStateOf(Section.GENERAL) }
     Dialog(onDismissRequest = { ui.settingsOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(.88f).fillMaxHeight(.86f), shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp) {
-            Row(Modifier.fillMaxSize()) {
-                Column(
-                    Modifier.width(210.dp).fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)).padding(8.dp)
-                ) {
-                    Text("Settings", Modifier.padding(10.dp), style = MaterialTheme.typography.titleMedium)
-                    Section.values().forEach { sec ->
-                        Text(
-                            sec.label,
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .background(if (sec == section) LocalContentColor.current.copy(alpha = .12f) else Color.Transparent)
-                                .clickable { section = sec }.padding(10.dp),
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(section.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        TextButton({ ui.settingsOpen = false }) { Text("✕") }
-                    }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-                        when (section) {
-                            Section.GENERAL -> General(store, ui)
-                            Section.SPACES -> Spaces(store, pool)
-                            Section.SHORTCUTS -> Shortcuts()
-                            Section.ABOUT -> About()
+        // Tapping outside the sheet closes it.
+        BoxWithConstraints(
+            Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { ui.settingsOpen = false },
+            contentAlignment = Alignment.Center,
+        ) {
+            // Dynamic size: follows the window, so it adapts when you resize or split the window.
+            val compact = maxWidth < 560.dp
+            val w = if (compact) maxWidth * .96f else (maxWidth * .7f).coerceIn(520.dp, 980.dp)
+            val h = (if (compact) maxHeight * .92f else (maxHeight * .75f).coerceIn(360.dp, 760.dp)).coerceAtMost(maxHeight * .96f)
+            Surface(
+                modifier = Modifier.size(w, h).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer, // Monet
+            ) {
+                CompositionLocalProvider(LocalCompact provides compact) {
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                        if (compact) {
+                            Column(Modifier.fillMaxSize()) {
+                                SectionNav(section, true) { section = it }
+                                SectionPane(section, store, pool, ui, Modifier.weight(1f))
+                            }
+                        } else {
+                            Row(Modifier.fillMaxSize()) {
+                                SectionNav(section, false) { section = it }
+                                SectionPane(section, store, pool, ui, Modifier.weight(1f))
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionNav(current: Section, compact: Boolean, onSelect: (Section) -> Unit) {
+    if (compact) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .background(LocalContentColor.current.copy(alpha = .06f)).padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Section.values().forEach { sec ->
+                Text(
+                    sec.label,
+                    Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(if (sec == current) LocalContentColor.current.copy(alpha = .18f) else Color.Transparent)
+                        .clickable { onSelect(sec) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    } else {
+        Column(Modifier.width(168.dp).fillMaxHeight().background(LocalContentColor.current.copy(alpha = .06f)).padding(8.dp)) {
+            Text("Settings", Modifier.padding(8.dp), style = MaterialTheme.typography.titleSmall)
+            Section.values().forEach { sec ->
+                Text(
+                    sec.label,
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(if (sec == current) LocalContentColor.current.copy(alpha = .14f) else Color.Transparent)
+                        .clickable { onSelect(sec) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionPane(section: Section, store: Store, pool: WebPool, ui: UiState, modifier: Modifier) {
+    Column(modifier.fillMaxHeight()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(section.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(
+                { ui.settingsOpen = false },
+                colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+            ) { Text("✕") }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            when (section) {
+                Section.GENERAL -> General(store, ui)
+                Section.SPACES -> Spaces(store, pool)
+                Section.SHORTCUTS -> Shortcuts()
+                Section.ABOUT -> About()
             }
         }
     }
@@ -98,7 +155,7 @@ private fun General(store: Store, ui: UiState) {
         }
         SettingRow("Sidebar width") {
             Slider(
-                ui.sidebarWidth, { ui.sidebarWidth = it }, Modifier.width(240.dp),
+                ui.sidebarWidth, { ui.sidebarWidth = it }, (if (LocalCompact.current) Modifier.fillMaxWidth() else Modifier.width(240.dp)),
                 valueRange = 180f..520f,
                 onValueChangeFinished = { store.setSidebarWidth(ui.sidebarWidth) },
             )
@@ -125,7 +182,7 @@ private fun Spaces(store: Store, pool: WebPool) {
             ) {
                 OutlinedTextField(sp.emoji, { store.editSpace(sp.id, emoji = it) }, Modifier.width(72.dp), singleLine = true)
                 Spacer(Modifier.width(8.dp))
-                OutlinedTextField(sp.name, { store.editSpace(sp.id, name = it) }, Modifier.width(160.dp), singleLine = true)
+                OutlinedTextField(sp.name, { store.editSpace(sp.id, name = it) }, (if (LocalCompact.current) Modifier.weight(1f) else Modifier.width(160.dp)), singleLine = true)
                 TextButton({ pending = sp }, enabled = spaces.size > 1) { Text("Delete") }
             }
         }
@@ -180,11 +237,11 @@ private fun About() {
 
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.padding(top = 16.dp)) {
-        Text(title, Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Column(Modifier.padding(top = 12.dp)) {
+        Text(title, Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = LocalContentColor.current.copy(alpha = .75f))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f)),
+                .background(LocalContentColor.current.copy(alpha = .07f)),
             content = content,
         )
     }
@@ -192,14 +249,22 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun SettingRow(title: String, hint: String? = null, control: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title)
-            if (hint != null) {
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = .65f))
-            }
+    val titleBlock: @Composable ColumnScope.() -> Unit = {
+        Text(title)
+        if (hint != null) {
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = .65f))
         }
-        control()
+    }
+    if (LocalCompact.current) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            titleBlock()
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { control() }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) { titleBlock() }
+            control()
+        }
     }
 }
 
@@ -211,7 +276,11 @@ private fun ToggleRow(title: String, hint: String?, checked: Boolean, onChange: 
 private fun <T> Select(value: T, options: List<Pair<T, String>>, onChange: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton({ open = true }) { Text((options.firstOrNull { it.first == value }?.second ?: "") + "  ▾") }
+        OutlinedButton(
+            { open = true },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
+        ) { Text((options.firstOrNull { it.first == value }?.second ?: "") + "  ▾") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (v, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { onChange(v); open = false })
@@ -226,7 +295,7 @@ private fun <T> Segmented(value: T, options: List<Pair<T, String>>, onChange: (T
         options.forEach { (v, label) ->
             Text(
                 label,
-                Modifier.background(if (v == value) MaterialTheme.colorScheme.primary.copy(alpha = .3f) else Color.Transparent)
+                Modifier.background(if (v == value) LocalContentColor.current.copy(alpha = .18f) else Color.Transparent)
                     .clickable { onChange(v) }.padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }

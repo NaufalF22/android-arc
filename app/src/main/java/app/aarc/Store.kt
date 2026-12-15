@@ -11,6 +11,9 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
 
+/** Pseudo-URL of the built-in start page (a tab with this URL shows the start page, not a web page). */
+const val START_URL = "aarc:start"
+
 enum class Kind { TODAY, PINNED, FAV }
 
 @Serializable enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -68,7 +71,8 @@ private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 private fun now() = System.currentTimeMillis()
 
 fun host(u: String?): String =
-    runCatching { Uri.parse(u).host?.removePrefix("www.") }.getOrNull() ?: (u ?: "")
+    if (u == START_URL) "Start page"
+    else runCatching { Uri.parse(u).host?.removePrefix("www.") }.getOrNull() ?: (u ?: "")
 
 fun normalize(q: String, engine: SearchEngine = SearchEngine.GOOGLE): String {
     val s = q.trim()
@@ -101,8 +105,8 @@ class Store(private val file: File) {
         s.copy(spaces = s.spaces.map { sp -> sp.copy(tabs = sp.tabs.map { t -> if (t.id == id) f(t) else t }) })
     }
 
-    fun openTab(url: String) {
-        val t = Tab(url = url)
+    fun openTab(url: String, title: String = "") {
+        val t = Tab(url = url, title = title)
         update { s ->
             s.copy(
                 spaces = s.spaces.map { if (it.id == s.activeSpace) it.copy(tabs = listOf(t) + it.tabs) else it },
