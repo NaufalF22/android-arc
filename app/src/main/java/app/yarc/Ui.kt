@@ -1,6 +1,7 @@
 package app.yarc
 
 import android.app.Activity
+import android.os.Build
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -11,6 +12,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,7 +38,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,17 +55,29 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun YarcApp(store: Store, pool: WebPool, ui: UiState) {
-    val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+    val ctx = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val colors = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
+    }
     MaterialTheme(colorScheme = colors) {
         val s = store.state
         val space = s.spaces.first { it.id == s.activeSpace }
         val tab = space.tabs.firstOrNull { it.id == s.activeTab }
         val activity = LocalContext.current as Activity
-        val bg = Color(space.color).copy(alpha = .22f).compositeOver(MaterialTheme.colorScheme.background)
+        val bg = Color(space.color).copy(alpha = .15f).compositeOver(MaterialTheme.colorScheme.primaryContainer)
+        // Text outside a Surface defaulted to black (unreadable on dark). Pick whichever of
+        // near-black / near-white contrasts more with the actual background.
+        val fg = if (bg.luminance() > 0.179f) Color(0xFF1B1B1F) else Color(0xFFF1F0F4)
+
+        CompositionLocalProvider(LocalContentColor provides fg) {
 
         Box(Modifier.fillMaxSize().background(bg).systemBarsPadding()) {
         Row(Modifier.fillMaxSize()) {
-            if (ui.sidebar) Sidebar(store, pool, ui, space, tab, Modifier.width(272.dp).fillMaxHeight())
+            if (ui.sidebar) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
             Box(
                 Modifier.weight(1f).fillMaxHeight().padding(6.dp)
                     .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
@@ -75,9 +96,8 @@ fun YarcApp(store: Store, pool: WebPool, ui: UiState) {
                         },
                     )
                 } else {
-                    Text("Press Ctrl+T to open a tab", Modifier.align(Alignment.Center))
+                    Text("Press Ctrl+T to open a tab", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurface)
                 }
-                if (!ui.sidebar) TextButton({ ui.sidebar = true }, Modifier.align(Alignment.TopStart)) { Text("☰") }
             }
         }
         if (!ui.sidebar) EdgePeek(store, pool, ui, space, tab)
@@ -88,12 +108,54 @@ fun YarcApp(store: Store, pool: WebPool, ui: UiState) {
             val w = pool.current()
             if (w?.canGoBack() == true) w.goBack() else activity.moveTaskToBack(true)
         }
+        }
+    }
+}
+
+/** Sidebar at the user-chosen width, with a drag handle on its right edge. */
+@Composable
+fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?, m: Modifier) {
+    Box(m.width(ui.sidebarWidth.dp)) {
+        SidebarContent(store, pool, ui, space, active, Modifier.fillMaxSize())
+        ResizeHandle(store, ui, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+private const val MIN_SIDEBAR_DP = 180f
+private const val MAX_SIDEBAR_DP = 520f
+
+@Composable
+private fun ResizeHandle(store: Store, ui: UiState, m: Modifier) {
+    val density = LocalDensity.current
+    val src = remember { MutableInteractionSource() }
+    val hovered by src.collectIsHoveredAsState()
+    var dragging by remember { mutableStateOf(false) }
+    Box(
+        m.fillMaxHeight().width(10.dp)
+            .hoverable(src)
+            .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
+            .draggable(
+                orientation = Orientation.Horizontal,
+                state = rememberDraggableState { px ->
+                    ui.sidebarWidth = (ui.sidebarWidth + px / density.density).coerceIn(MIN_SIDEBAR_DP, MAX_SIDEBAR_DP)
+                },
+                // Keep the floating sidebar from sliding away if the pointer outruns it mid-drag.
+                onDragStarted = { dragging = true; ui.holdPeek = true },
+                onDragStopped = { dragging = false; ui.holdPeek = false; store.setSidebarWidth(ui.sidebarWidth) },
+            ),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Box(
+            Modifier.fillMaxHeight().width(2.dp).background(
+                if (hovered || dragging) MaterialTheme.colorScheme.primary.copy(alpha = .6f) else Color.Transparent
+            )
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?, m: Modifier) {
+private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?, m: Modifier) {
     Column(m.padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Nav("←") { pool.current()?.takeIf { it.canGoBack() }?.goBack() }
@@ -119,7 +181,7 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
                     Text(
                         host(t.home ?: t.url).take(1).uppercase(),
                         Modifier.padding(end = 6.dp).clip(RoundedCornerShape(10.dp))
-                            .background(if (t.id == active?.id) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant)
+                            .background(LocalContentColor.current.copy(alpha = if (t.id == active?.id) .22f else .10f))
                             .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { store.setKind(t.id, Kind.TODAY) })
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
@@ -129,20 +191,32 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
 
         val pinned = space.tabs.filter { it.kind == Kind.PINNED }
         val today = space.tabs.filter { it.kind == Kind.TODAY }
+        val line = LocalContentColor.current.copy(alpha = .15f)
+
+        // Pinned tabs (top)
+        Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+            pinned.forEach { TabItem(store, pool, ui, it, it.id == active?.id) }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = line)
+
+        // Today tabs (scrolls)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SideButton("＋ New Tab") { ui.bar = "" }
+            Spacer(Modifier.weight(1f))
+            SideButton("Clear") { pool.clearToday() }
+        }
         LazyColumn(Modifier.weight(1f)) {
-            items(pinned, key = { it.id }) { TabItem(store, pool, ui, it, it.id == active?.id) }
-            if (pinned.isNotEmpty()) item { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ ui.bar = "" }) { Text("＋ New Tab") }
-                    Spacer(Modifier.weight(1f))
-                    TextButton({ pool.clearToday() }) { Text("Clear") }
-                }
-            }
             items(today, key = { it.id }) { TabItem(store, pool, ui, it, it.id == active?.id) }
         }
 
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Space switcher: bottom of the sidebar, centered
+        HorizontalDivider(color = line)
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             store.state.spaces.forEach { sp ->
                 Text(
                     sp.emoji,
@@ -151,7 +225,6 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
                         .clickable { store.selectSpace(sp.id) }.padding(8.dp),
                 )
             }
-            Spacer(Modifier.weight(1f))
             Text("＋", Modifier.clip(CircleShape).clickable { ui.newSpace = true }.padding(8.dp))
         }
     }
@@ -162,6 +235,8 @@ fun Sidebar(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?
  * slides the sidebar in as an overlay when the mouse/touchpad pointer rests on it, and slides it
  * away again once the pointer leaves. The 📌 button docks it. Touch uses the ☰ button instead.
  */
+private val EDGE_TRIGGER_WIDTH = 24.dp // width of the invisible hover zone on the left screen edge
+
 @Composable
 private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: Space, tab: Tab?) {
     val stripSrc = remember { MutableInteractionSource() }
@@ -174,7 +249,12 @@ private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: S
         delay(if (want) 100L else 350L) // small delays avoid flicker when the pointer crosses edge <-> panel
         show = want
     }
-    Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(8.dp).hoverable(stripSrc))
+    Box(
+        Modifier.align(Alignment.CenterStart).fillMaxHeight().width(EDGE_TRIGGER_WIDTH)
+            .hoverable(stripSrc)
+            // Touch screens can't hover: tapping the edge docks the sidebar.
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { ui.sidebar = true }
+    )
     AnimatedVisibility(
         visible = show,
         modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight(),
@@ -187,10 +267,14 @@ private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: S
             color = MaterialTheme.colorScheme.surfaceVariant,
             shadowElevation = 12.dp,
         ) {
-            Sidebar(store, pool, ui, space, tab, Modifier.width(272.dp).fillMaxHeight())
+            Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
         }
     }
 }
+
+@Composable
+private fun SideButton(label: String, onClick: () -> Unit) =
+    TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text(label) }
 
 @Composable
 private fun Nav(label: String, onClick: () -> Unit) =
@@ -207,7 +291,7 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
     Box {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                .background(if (selected) LocalContentColor.current.copy(alpha = .14f) else Color.Transparent)
                 .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true })
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,

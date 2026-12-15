@@ -14,6 +14,7 @@ class UiState {
     var bar by mutableStateOf<String?>(null) // command bar text; null = closed
     var sidebar by mutableStateOf(true)
     var newSpace by mutableStateOf(false)
+    var sidebarWidth by mutableStateOf(272f) // dp; saved in AppState when a drag ends
     var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing
 }
 
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = Store(File(filesDir, "state.json")).also { it.sweep() }
         pool = WebPool(this, store)
+        ui.sidebarWidth = store.state.sidebarDp
         handle(intent)
         setContent { YarcApp(store, pool, ui) }
     }

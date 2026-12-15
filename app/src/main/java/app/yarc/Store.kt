@@ -39,6 +39,7 @@ data class AppState(
     val activeSpace: String,
     val activeTab: String? = null,
     val archive: List<Tab> = emptyList(),
+    val sidebarDp: Float = 272f,
 )
 
 private val PALETTE = longArrayOf(0xFF6750A4, 0xFF1E88E5, 0xFF43A047, 0xFFFB8C00, 0xFFE53935)
@@ -101,6 +102,8 @@ class Store(private val file: File) {
     }
 
     fun spaceAt(i: Int) { state.spaces.getOrNull(i)?.let { selectSpace(it.id) } }
+
+    fun setSidebarWidth(dp: Float) = update { it.copy(sidebarDp = dp) }
 
     fun navigated(id: String, url: String, title: String) =
         mapTab(id) { t -> t.copy(url = url, title = title.ifBlank { t.title }) }
