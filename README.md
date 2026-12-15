@@ -3,7 +3,7 @@
 Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack Compose + GeckoView (Firefox's engine, which Google sign-in accepts).
 
 ## Build
-1. Open this folder in **Android Studio** (Ladybug or newer, JDK 17). It reads `gradle/wrapper/gradle-wrapper.properties` and downloads Gradle 8.9. If you build from a terminal instead, run `gradle wrapper` once first (the wrapper jar is not included).
+1. Open this folder in **Android Studio** (a version that supports AGP 9.5; JDK 17). It reads `gradle/wrapper/gradle-wrapper.properties` and downloads Gradle 9.6. If you build from a terminal instead, run `gradle wrapper` once first (the wrapper jar is not included).
 2. Run on a Googlebook / Android device, or `./gradlew assembleDebug` -> `app/build/outputs/apk/debug/`.
 
 ## What works
