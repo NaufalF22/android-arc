@@ -6,13 +6,17 @@ plugins {
 
 android {
     namespace = "app.aarc"
-    compileSdk = 37 // GeckoView's AndroidX dependencies require 37; AGP 9.5 supports it
+    compileSdk {
+    version = release(37) {
+        minorApiLevel = 2
+    }
+     } // GeckoView's AndroidX dependencies require 37; AGP 9.5 supports it
     defaultConfig {
         applicationId = "app.aarc.android"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.2.0"
         // GeckoView ships big native libs per CPU type: keep only the ones a Googlebook/phone uses
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
