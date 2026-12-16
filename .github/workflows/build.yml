@@ -25,7 +25,7 @@ jobs:
          java-version: '25'
       - run: java --version
   
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: ''
 
