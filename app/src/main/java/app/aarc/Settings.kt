@@ -1,5 +1,7 @@
 package app.aarc
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,7 +24,7 @@ import androidx.compose.ui.window.DialogProperties
 // Two-pane settings sheet modelled on YARC's: section list on the left, grouped rows on the right.
 
 private enum class Section(val label: String) {
-    GENERAL("General"), SPACES("Spaces & Profiles"), SHORTCUTS("Keyboard Shortcuts"), ABOUT("About")
+    GENERAL("General"), SPACES("Spaces & Profiles"), EXTENSIONS("Extensions"), SHORTCUTS("Keyboard Shortcuts"), ABOUT("About")
 }
 
 private val ARCHIVE_OPTIONS = listOf(
@@ -39,6 +41,7 @@ private val SHORTCUTS = listOf(
     "Ctrl+R" to "Reload",
     "Alt+1 - 9" to "Go to Space 1 - 9",
     "Ctrl+," to "Settings",
+    "Ctrl+H" to "History and downloads",
 )
 
 /** True when the window is narrow (phone / split screen): the sheet goes near full screen with a tab strip. */
@@ -128,6 +131,7 @@ private fun SectionPane(section: Section, store: Store, pool: WebPool, ui: UiSta
             when (section) {
                 Section.GENERAL -> General(store, ui)
                 Section.SPACES -> Spaces(store, pool)
+                Section.EXTENSIONS -> ExtensionsPane(pool)
                 Section.SHORTCUTS -> Shortcuts()
                 Section.ABOUT -> About()
             }
@@ -207,6 +211,64 @@ private fun Spaces(store: Store, pool: WebPool) {
             dismissButton = { TextButton({ pending = null }) { Text("Cancel") } },
         )
     }
+}
+
+private val RECOMMENDED = listOf(
+    "uBlock Origin" to "ublock-origin",
+    "Dark Reader" to "darkreader",
+    "Bitwarden" to "bitwarden-password-manager",
+)
+
+@Composable
+private fun ExtensionsPane(pool: WebPool) {
+    val ext = pool.extensions
+    val ctx = LocalContext.current
+    var link by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) ext.installFile(ctx, uri)
+    }
+    LaunchedEffect(Unit) { ext.refresh() }
+    val outline = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current)
+    val tight = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+
+    Group("Installed") {
+        if (ext.installed.isEmpty()) {
+            Text("No extensions installed.", Modifier.padding(12.dp), color = LocalContentColor.current.copy(alpha = .65f))
+        }
+        ext.installed.forEach { e ->
+            val md = e.metaData
+            val sub = listOfNotNull(md?.version?.let { "Version $it" }, md?.description?.takeIf { it.isNotBlank() }).joinToString(" · ")
+            SettingRow(md?.name ?: e.id, sub.ifBlank { null }) {
+                Switch(checked = md?.enabled == true, onCheckedChange = { ext.setEnabled(e, it) })
+                TextButton({ ext.remove(e) }) { Text("Remove") }
+            }
+        }
+    }
+    Group("Add an extension") {
+        SettingRow("Recommended", "Downloaded from addons.mozilla.org.") {
+            RECOMMENDED.forEach { (label, slug) ->
+                OutlinedButton({ ext.installAmo(slug) }, enabled = !ext.busy, contentPadding = tight, colors = outline) { Text(label) }
+                Spacer(Modifier.width(6.dp))
+            }
+        }
+        SettingRow("From a link", "An addons.mozilla.org page or a direct .xpi link.") {
+            OutlinedTextField(
+                link, { link = it },
+                if (LocalCompact.current) Modifier.weight(1f) else Modifier.width(200.dp),
+                singleLine = true, placeholder = { Text("https://…") },
+            )
+            TextButton({ ext.installFromText(link); link = "" }, enabled = link.isNotBlank() && !ext.busy) { Text("Add") }
+        }
+        SettingRow("From a file", "A signed .xpi file on this device.") {
+            OutlinedButton({ picker.launch(arrayOf("*/*")) }, enabled = !ext.busy, contentPadding = tight, colors = outline) { Text("Choose file…") }
+        }
+    }
+    if (ext.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+    ext.message?.let { Text(it, Modifier.padding(top = 12.dp)) }
+    Text(
+        "Extensions apply to every Space. Toolbar buttons and popups aren't supported yet, so extensions that work in the background (ad blockers, dark mode, page tweaks) are the best fit. Only extensions signed by Mozilla can be installed.",
+        Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = .65f),
+    )
 }
 
 @Composable

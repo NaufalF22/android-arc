@@ -16,6 +16,31 @@ const val START_URL = "aarc:start"
 
 enum class Kind { TODAY, PINNED, FAV }
 
+/** One visited page. History is kept per profile, so Spaces with separate profiles never see each other's. */
+@Serializable
+data class HistoryItem(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String,
+    val title: String = "",
+    val time: Long = System.currentTimeMillis(),
+    val profile: String,
+)
+
+@Serializable enum class DlState { RUNNING, DONE, FAILED, CANCELED }
+
+@Serializable
+data class DownloadItem(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val url: String,
+    val mime: String = "",
+    val fileUri: String? = null,
+    val bytes: Long = 0,
+    val total: Long = -1,
+    val state: DlState = DlState.RUNNING,
+    val time: Long = System.currentTimeMillis(),
+)
+
 @Serializable enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** Where the browser's Monet colours come from. */
@@ -69,6 +94,8 @@ data class AppState(
     val sidebarDp: Float = 272f,
     val sidebarShown: Boolean = true, // docked sidebar visible? (false = auto-hide mode)
     val settings: AppSettings = AppSettings(),
+    val history: List<HistoryItem> = emptyList(),
+    val downloads: List<DownloadItem> = emptyList(),
 )
 
 private val PALETTE = longArrayOf(0xFF6750A4, 0xFF1E88E5, 0xFF43A047, 0xFFFB8C00, 0xFFE53935)
@@ -148,6 +175,36 @@ class Store(private val file: File) {
     fun setSidebarWidth(dp: Float) = update { it.copy(sidebarDp = dp) }
 
     fun setSidebarShown(shown: Boolean) { if (state.sidebarShown != shown) update { it.copy(sidebarShown = shown) } }
+
+    fun tabUrl(id: String): String? =
+        state.spaces.firstNotNullOfOrNull { sp -> sp.tabs.firstOrNull { it.id == id }?.url }
+
+    fun recordVisit(profile: String, url: String) {
+        if (!(url.startsWith("http://") || url.startsWith("https://"))) return
+        val last = state.history.firstOrNull { it.profile == profile }
+        if (last != null && last.url == url && now() - last.time < 30_000) return
+        update { it.copy(history = (listOf(HistoryItem(url = url, profile = profile)) + it.history).take(2000)) }
+    }
+
+    fun retitleVisit(profile: String, url: String, title: String) = update { s ->
+        var done = false
+        s.copy(history = s.history.map { h ->
+            if (!done && h.profile == profile && h.url == url) { done = true; if (h.title == title) h else h.copy(title = title) } else h
+        })
+    }
+
+    fun deleteHistory(id: String) = update { it.copy(history = it.history.filter { h -> h.id != id }) }
+    fun clearHistory(profile: String) = update { it.copy(history = it.history.filter { h -> h.profile != profile }) }
+
+    fun addDownload(d: DownloadItem) = update { it.copy(downloads = (listOf(d) + it.downloads).take(200)) }
+    fun updateDownload(id: String, f: (DownloadItem) -> DownloadItem) =
+        update { s -> s.copy(downloads = s.downloads.map { if (it.id == id) f(it) else it }) }
+    fun removeDownload(id: String) = update { s -> s.copy(downloads = s.downloads.filter { it.id != id }) }
+    fun clearFinishedDownloads() = update { s -> s.copy(downloads = s.downloads.filter { it.state == DlState.RUNNING }) }
+    /** Downloads that were still running when the app died can't continue. */
+    fun failStaleDownloads() = update { s ->
+        s.copy(downloads = s.downloads.map { if (it.state == DlState.RUNNING) it.copy(state = DlState.FAILED) else it })
+    }
 
     fun setSettings(f: (AppSettings) -> AppSettings) = update { it.copy(settings = f(it.settings)) }
 

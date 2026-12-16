@@ -20,6 +20,8 @@ Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack 
 - Monet colors are built from the wallpaper (Settings > Appearance > Colors: Wallpaper / System dynamic / Space color).
 - Tabs, favorites and start-page tiles show the site's icon, fetched from the site itself and cached.
 - App icon: adaptive launcher icon (plus a themed single-color version for Android 13+).
+- Library (🪣 left of the Spaces, or Ctrl+H): per-profile history and a downloads list (files go to the Downloads folder).
+- Extensions (Settings > Extensions): install signed WebExtensions from addons.mozilla.org, a link or a file; enable/disable/remove. No toolbar popups yet.
 - State saved to `state.json`; Today tabs idle for 12 h are archived on launch.
 - Registers as a browser (http/https VIEW intent) so it can be set as default.
 

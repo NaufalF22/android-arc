@@ -15,6 +15,7 @@ class UiState {
     var sidebar by mutableStateOf(true)
     var newSpace by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
+    var libraryOpen by mutableStateOf(false)
     var sidebarWidth by mutableStateOf(272f) // dp; saved in AppState when a drag ends
     var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing
 }
@@ -26,7 +27,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        store = Store(File(filesDir, "state.json")).also { it.sweep() }
+        store = Store(File(filesDir, "state.json")).also { it.sweep(); it.failStaleDownloads() }
         pool = WebPool(this, store)
         ui.sidebarWidth = store.state.sidebarDp
         ui.sidebar = store.state.sidebarShown
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_S -> ui.sidebar = !ui.sidebar
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_R -> pool.reload()
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_COMMA -> ui.settingsOpen = true
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_H -> ui.libraryOpen = true
                 e.isAltPressed && k in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->
                     store.spaceAt(k - KeyEvent.KEYCODE_1)
                 else -> return super.dispatchKeyEvent(e)

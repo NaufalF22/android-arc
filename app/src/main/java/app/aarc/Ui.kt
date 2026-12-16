@@ -128,6 +128,8 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
         ui.bar?.let { CommandBar(store, pool, ui, it) }
         if (ui.newSpace) NewSpaceDialog(store, ui)
         if (ui.settingsOpen) SettingsSheet(store, pool, ui)
+        if (ui.libraryOpen) LibrarySheet(store, ui)
+        ExtensionPromptDialog(pool.extensions)
         BackHandler(enabled = tab != null) {
             if (pool.canGoBack()) pool.back() else activity.moveTaskToBack(true)
         }
@@ -249,6 +251,10 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Spacer(Modifier.weight(1f))
+            // Library: history and downloads
+            Text("🪣", Modifier.clip(CircleShape).clickable { ui.libraryOpen = true }.padding(8.dp))
+            Spacer(Modifier.width(4.dp))
             store.state.spaces.forEach { sp ->
                 Text(
                     sp.emoji,
@@ -257,7 +263,8 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                         .clickable { store.selectSpace(sp.id) }.padding(8.dp),
                 )
             }
-            Text("＋", Modifier.clip(CircleShape).clickable { ui.newSpace = true }.padding(8.dp))
+            Spacer(Modifier.weight(1f))
+            Text("＋", Modifier.clip(CircleShape).clickable { ui.newSpace = true }.padding(8.dp)) // new Space: right edge
         }
     }
 }
@@ -404,7 +411,7 @@ fun CommandBar(store: Store, pool: WebPool, ui: UiState, initial: String) {
 
 /** The site's icon, or a letter tile until it loads (or if the site has none). */
 @Composable
-private fun SiteIcon(url: String, size: Dp, fallback: String) {
+internal fun SiteIcon(url: String, size: Dp, fallback: String) {
     val isWeb = url != START_URL
     var bmp by remember(url) { mutableStateOf(if (isWeb) Favicons.peek(url) else null) }
     LaunchedEffect(host(url)) { if (isWeb && bmp == null) bmp = Favicons.load(url) }

@@ -6,6 +6,7 @@ import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebResponse
 
 // GeckoRuntime can only be created once per process.
 private var sharedRuntime: GeckoRuntime? = null
@@ -25,6 +26,11 @@ class WebPool(private val ctx: Context, private val store: Store) {
 
     /** The GeckoView currently on screen (set by the Compose host). */
     var host: GeckoView? = null
+
+    /** WebExtension management and the permission prompt (see ExtensionManager). */
+    val extensions = ExtensionManager(rt)
+
+    init { extensions.attach() }
 
     private fun newSession(profile: String) = GeckoSession(
         GeckoSessionSettings.Builder()
@@ -56,7 +62,14 @@ class WebPool(private val ctx: Context, private val store: Store) {
         // Set before open() (works around a GeckoView bug).
         s.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
-                if (!title.isNullOrBlank()) store.retitle(id, title)
+                if (!title.isNullOrBlank()) {
+                    store.retitle(id, title)
+                    store.tabUrl(id)?.let { store.retitleVisit(profile, it, title) }
+                }
+            }
+            // A response GeckoView can't show (a download): save it from the stream it already opened.
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                Downloads.start(ctx.applicationContext, store, response)
             }
             override fun onCloseRequest(session: GeckoSession) { close(id) } // window.close()
         }
@@ -67,7 +80,10 @@ class WebPool(private val ctx: Context, private val store: Store) {
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
-                if (url != null) store.relocated(id, url)
+                if (url != null) {
+                    store.relocated(id, url)
+                    store.recordVisit(profile, url)
+                }
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { canBack[id] = canGoBack }
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { canFwd[id] = canGoForward }
