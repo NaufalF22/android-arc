@@ -153,6 +153,12 @@ private fun General(store: Store, ui: UiState) {
         SettingRow("Theme") {
             Segmented(st.theme, THEME_OPTIONS) { t -> store.setSettings { it.copy(theme = t) } }
         }
+        SettingRow("Colors", "Where the Monet colors come from. If they don't follow your wallpaper, try another source.") {
+            Select(
+                st.colorSource,
+                listOf(ColorSource.WALLPAPER to "Wallpaper", ColorSource.SYSTEM to "System dynamic", ColorSource.SPACE to "Space color"),
+            ) { c -> store.setSettings { it.copy(colorSource = c) } }
+        }
         SettingRow("Sidebar width") {
             Slider(
                 ui.sidebarWidth, { ui.sidebarWidth = it }, (if (LocalCompact.current) Modifier.fillMaxWidth() else Modifier.width(240.dp)),

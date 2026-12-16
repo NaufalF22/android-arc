@@ -17,6 +17,9 @@ Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack 
 - Settings (⚙ next to reload, or Ctrl+,): search engine, archive timing, theme, sidebar width/side, reduce motion, Spaces (rename, emoji, delete), shortcuts list, About.
 - Start page: "＋ New Tab" opens it (search box, pinned/favorite sites, recently closed); it is also shown when no tab is open. Ctrl+T still opens the command bar.
 - 📋 next to the address copies the page link.
+- Monet colors are built from the wallpaper (Settings > Appearance > Colors: Wallpaper / System dynamic / Space color).
+- Tabs, favorites and start-page tiles show the site's icon, fetched from the site itself and cached.
+- App icon: adaptive launcher icon (plus a themed single-color version for Android 13+).
 - State saved to `state.json`; Today tabs idle for 12 h are archived on launch.
 - Registers as a browser (http/https VIEW intent) so it can be set as default.
 

@@ -18,6 +18,9 @@ enum class Kind { TODAY, PINNED, FAV }
 
 @Serializable enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** Where the browser's Monet colours come from. */
+@Serializable enum class ColorSource { WALLPAPER, SYSTEM, SPACE }
+
 @Serializable
 enum class SearchEngine(val label: String, val url: String) {
     GOOGLE("Google", "https://www.google.com/search?q=%s"),
@@ -30,6 +33,7 @@ enum class SearchEngine(val label: String, val url: String) {
 @Serializable
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val colorSource: ColorSource = ColorSource.WALLPAPER,
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val archiveAfterHours: Int = 12, // 0 = never
     val sidebarRight: Boolean = false,
@@ -63,6 +67,7 @@ data class AppState(
     val activeTab: String? = null,
     val archive: List<Tab> = emptyList(),
     val sidebarDp: Float = 272f,
+    val sidebarShown: Boolean = true, // docked sidebar visible? (false = auto-hide mode)
     val settings: AppSettings = AppSettings(),
 )
 
@@ -141,6 +146,8 @@ class Store(private val file: File) {
     fun spaceAt(i: Int) { state.spaces.getOrNull(i)?.let { selectSpace(it.id) } }
 
     fun setSidebarWidth(dp: Float) = update { it.copy(sidebarDp = dp) }
+
+    fun setSidebarShown(shown: Boolean) { if (state.sidebarShown != shown) update { it.copy(sidebarShown = shown) } }
 
     fun setSettings(f: (AppSettings) -> AppSettings) = update { it.copy(settings = f(it.settings)) }
 

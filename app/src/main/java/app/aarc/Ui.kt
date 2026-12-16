@@ -16,6 +16,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -55,7 +57,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
@@ -63,13 +67,23 @@ import kotlinx.coroutines.delay
 @Composable
 fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
     val ctx = LocalContext.current
+    // Remember whether the sidebar was hidden, so it comes back the same way on the next launch.
+    LaunchedEffect(ui.sidebar) { store.setSidebarShown(ui.sidebar) }
     val system = isSystemInDarkTheme()
     val dark = when (store.state.settings.theme) {
         ThemeMode.SYSTEM -> system
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
+    val wallpaperSeed = rememberWallpaperSeed()
+    val activeSpace = store.state.spaces.first { it.id == store.state.activeSpace }
+    val seed = when (store.state.settings.colorSource) {
+        ColorSource.WALLPAPER -> wallpaperSeed
+        ColorSource.SPACE -> Color(activeSpace.color)
+        ColorSource.SYSTEM -> null
+    }
     val colors = when {
+        seed != null -> monetScheme(seed, dark)
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> darkColorScheme()
@@ -80,7 +94,7 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
         val space = s.spaces.first { it.id == s.activeSpace }
         val tab = space.tabs.firstOrNull { it.id == s.activeTab }
         val activity = LocalContext.current as Activity
-        val bg = Color(space.color).copy(alpha = .15f).compositeOver(MaterialTheme.colorScheme.primaryContainer)
+        val bg = Color(space.color).copy(alpha = .10f).compositeOver(MaterialTheme.colorScheme.primaryContainer)
         // Text outside a Surface defaulted to black (unreadable on dark). Pick whichever of
         // near-black / near-white contrasts more with the actual background.
         val fg = if (bg.luminance() > 0.179f) Color(0xFF1B1B1F) else Color(0xFFF1F0F4)
@@ -197,13 +211,12 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
         if (favs.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
                 favs.forEach { t ->
-                    Text(
-                        host(t.home ?: t.url).take(1).uppercase(),
+                    Box(
                         Modifier.padding(end = 6.dp).clip(RoundedCornerShape(10.dp))
                             .background(LocalContentColor.current.copy(alpha = if (t.id == active?.id) .22f else .10f))
                             .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { store.setKind(t.id, Kind.TODAY) })
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) { SiteIcon(t.home ?: t.url, 20.dp, host(t.home ?: t.url).take(1).uppercase()) }
                 }
             }
         }
@@ -320,6 +333,8 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            SiteIcon(t.url, 16.dp, if (t.url == START_URL) "🏠" else host(t.url).take(1).uppercase())
+            Spacer(Modifier.width(8.dp))
             // Arc-style "/" marker when a pinned tab has navigated away from its pinned URL
             if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) Text("/ ")
             Text(t.title.ifBlank { host(t.url) }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -387,6 +402,24 @@ fun CommandBar(store: Store, pool: WebPool, ui: UiState, initial: String) {
     }
 }
 
+/** The site's icon, or a letter tile until it loads (or if the site has none). */
+@Composable
+private fun SiteIcon(url: String, size: Dp, fallback: String) {
+    val isWeb = url != START_URL
+    var bmp by remember(url) { mutableStateOf(if (isWeb) Favicons.peek(url) else null) }
+    LaunchedEffect(host(url)) { if (isWeb && bmp == null) bmp = Favicons.load(url) }
+    val shape = RoundedCornerShape(4.dp)
+    val b = bmp
+    if (b != null) {
+        Image(b.asImageBitmap(), null, Modifier.size(size).clip(shape))
+    } else {
+        Box(
+            Modifier.size(size).clip(shape).background(LocalContentColor.current.copy(alpha = .15f)),
+            contentAlignment = Alignment.Center,
+        ) { Text(fallback, fontSize = (size.value * .6f).sp) }
+    }
+}
+
 private fun copyLink(ctx: Context, url: String) {
     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
         .setPrimaryClip(ClipData.newPlainText("Link", url))
@@ -430,14 +463,14 @@ private fun StartPage(store: Store, space: Space, tab: Tab?) {
             if (sites.isNotEmpty()) {
                 StartSection("Pinned and favorites") {
                     sites.forEach { t ->
-                        StartTile(host(t.home ?: t.url).take(1).uppercase(), t.title.ifBlank { host(t.url) }) { store.selectTab(t.id) }
+                        StartTile(t.home ?: t.url, t.title.ifBlank { host(t.url) }) { store.selectTab(t.id) }
                     }
                 }
             }
             if (recent.isNotEmpty()) {
                 StartSection("Recently closed") {
                     recent.forEach { t ->
-                        StartTile(host(t.url).take(1).uppercase(), t.title.ifBlank { host(t.url) }) { go(t.url) }
+                        StartTile(t.url, t.title.ifBlank { host(t.url) }) { go(t.url) }
                     }
                 }
             }
@@ -455,7 +488,7 @@ private fun StartSection(title: String, tiles: @Composable RowScope.() -> Unit) 
 }
 
 @Composable
-private fun StartTile(letter: String, label: String, onClick: () -> Unit) {
+private fun StartTile(url: String, label: String, onClick: () -> Unit) {
     Column(
         Modifier.width(88.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -463,7 +496,7 @@ private fun StartTile(letter: String, label: String, onClick: () -> Unit) {
         Box(
             Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
-        ) { Text(letter, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.titleMedium) }
+        ) { SiteIcon(url, 32.dp, host(url).take(1).uppercase()) }
         Text(label, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
     }
 }

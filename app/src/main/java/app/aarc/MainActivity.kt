@@ -29,6 +29,8 @@ class MainActivity : ComponentActivity() {
         store = Store(File(filesDir, "state.json")).also { it.sweep() }
         pool = WebPool(this, store)
         ui.sidebarWidth = store.state.sidebarDp
+        ui.sidebar = store.state.sidebarShown
+        Favicons.init(applicationContext)
         handle(intent)
         setContent { AarcApp(store, pool, ui) }
     }
