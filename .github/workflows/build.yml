@@ -29,11 +29,9 @@ jobs:
         with:
           packages: ''
 
-      # Installs Gradle 9.6 directly (required by AGP 9.5), so no gradle-wrapper.jar is needed in the repo.
-      - uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: '9.6.0'
-
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+      
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
 
