@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -57,7 +58,7 @@ fun LibrarySheet(store: Store, ui: UiState) {
                                 )
                             }
                             Spacer(Modifier.weight(1f))
-                            TextButton({ ui.libraryOpen = false }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("✕") }
+                            TextButton({ ui.libraryOpen = false }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Sym(R.drawable.ic_close, size = 18.dp) }
                         }
                         when (tab) {
                             LibTab.HISTORY -> HistoryTab(store, ui)
@@ -129,7 +130,7 @@ private fun HistoryTab(store: Store, ui: UiState) {
                             )
                         }
                         Text(timeFmt.format(Date(h.time)), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = .65f))
-                        Text("✕", Modifier.clip(RoundedCornerShape(12.dp)).clickable { store.deleteHistory(h.id) }.padding(horizontal = 10.dp, vertical = 4.dp))
+                        Box(Modifier.clip(CircleShape).clickable { store.deleteHistory(h.id) }.padding(6.dp)) { Sym(R.drawable.ic_close, size = 16.dp) }
                     }
                 }
             }
@@ -177,7 +178,7 @@ private fun DownloadsTab(store: Store) {
                 }
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("📄", Modifier.padding(end = 10.dp))
+                        Sym(R.drawable.ic_description, Modifier.padding(end = 10.dp), size = 22.dp)
                         Column(Modifier.weight(1f)) {
                             Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(sub, style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = .65f))
@@ -187,9 +188,9 @@ private fun DownloadsTab(store: Store) {
                             DlState.RUNNING -> TextButton({ Downloads.cancel(d.id) }, colors = link) { Text("Cancel") }
                             DlState.DONE -> {
                                 TextButton({ Downloads.open(ctx, d) }, colors = link) { Text("Open") }
-                                TextButton({ store.removeDownload(d.id) }, colors = link) { Text("✕") }
+                                TextButton({ store.removeDownload(d.id) }, colors = link) { Sym(R.drawable.ic_close, size = 16.dp) }
                             }
-                            else -> TextButton({ store.removeDownload(d.id) }, colors = link) { Text("✕") }
+                            else -> TextButton({ store.removeDownload(d.id) }, colors = link) { Sym(R.drawable.ic_close, size = 16.dp) }
                         }
                     }
                     if (d.state == DlState.RUNNING) {

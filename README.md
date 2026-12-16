@@ -22,6 +22,7 @@ Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack 
 - App icon: adaptive launcher icon (plus a themed single-color version for Android 13+).
 - Library (🪣 left of the Spaces, or Ctrl+H): per-profile history and a downloads list (files go to the Downloads folder).
 - Extensions (Settings > Extensions): install signed WebExtensions from addons.mozilla.org, a link or a file; enable/disable/remove. No toolbar popups yet.
+- Icons are Material Symbols (Outlined) vector drawables in res/drawable (Apache-2.0). Add more with `python3 tools/fetch_symbols.py <name>`.
 - State saved to `state.json`; Today tabs idle for 12 h are archived on launch.
 - Registers as a browser (http/https VIEW intent) so it can be set as default.
 

@@ -184,12 +184,12 @@ private fun ResizeHandle(store: Store, ui: UiState, right: Boolean, m: Modifier)
 private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?, m: Modifier) {
     Column(m.padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Nav("←") { if (pool.canGoBack()) pool.back() }
-            Nav("→") { if (pool.canGoForward()) pool.forward() }
-            Nav("⟳") { pool.reload() }
-            Nav("⚙") { ui.settingsOpen = true }
+            Nav(R.drawable.ic_arrow_back) { if (pool.canGoBack()) pool.back() }
+            Nav(R.drawable.ic_arrow_forward) { if (pool.canGoForward()) pool.forward() }
+            Nav(R.drawable.ic_refresh) { pool.reload() }
+            Nav(R.drawable.ic_settings) { ui.settingsOpen = true }
             Spacer(Modifier.weight(1f))
-            Nav(if (ui.sidebar) "☰" else "📌") { ui.sidebar = !ui.sidebar }
+            Nav(if (ui.sidebar) R.drawable.ic_left_panel_close else R.drawable.ic_push_pin) { ui.sidebar = !ui.sidebar }
         }
         val ctx = LocalContext.current
         val shownUrl = active?.url?.takeIf { it != START_URL }
@@ -204,7 +204,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (shownUrl != null) {
-                    Text("📋", Modifier.clip(CircleShape).clickable { copyLink(ctx, shownUrl) }.padding(horizontal = 10.dp, vertical = 6.dp))
+                    Box(Modifier.padding(end = 4.dp).clip(CircleShape).clickable { copyLink(ctx, shownUrl) }.padding(6.dp)) { Sym(R.drawable.ic_content_copy, size = 16.dp) }
                 }
             }
         }
@@ -236,7 +236,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
 
         // Today tabs (scrolls)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SideButton("＋ New Tab") { store.openTab(START_URL, "New Tab") }
+            SideButton("New Tab", R.drawable.ic_add) { store.openTab(START_URL, "New Tab") }
             Spacer(Modifier.weight(1f))
             SideButton("Clear") { pool.clearToday() }
         }
@@ -253,7 +253,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
         ) {
             Spacer(Modifier.weight(1f))
             // Library: history and downloads
-            Text("🪣", Modifier.clip(CircleShape).clickable { ui.libraryOpen = true }.padding(8.dp))
+            Box(Modifier.clip(CircleShape).clickable { ui.libraryOpen = true }.padding(8.dp)) { Sym(R.drawable.ic_inventory_2, size = 20.dp) }
             Spacer(Modifier.width(4.dp))
             store.state.spaces.forEach { sp ->
                 Text(
@@ -264,7 +264,11 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text("＋", Modifier.clip(CircleShape).clickable { ui.newSpace = true }.padding(8.dp)) // new Space: right edge
+            // New Space: a round button in the bottom-right corner of the sidebar
+            Box(
+                Modifier.clip(CircleShape).background(LocalContentColor.current.copy(alpha = .12f))
+                    .clickable { ui.newSpace = true }.padding(7.dp),
+            ) { Sym(R.drawable.ic_add, size = 18.dp) }
         }
     }
 }
@@ -317,12 +321,18 @@ private fun BoxScope.EdgePeek(store: Store, pool: WebPool, ui: UiState, space: S
 }
 
 @Composable
-private fun SideButton(label: String, onClick: () -> Unit) =
-    TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text(label) }
+private fun SideButton(label: String, icon: Int? = null, onClick: () -> Unit) =
+    TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) {
+        if (icon != null) {
+            Sym(icon, size = 18.dp)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label)
+    }
 
 @Composable
-private fun Nav(label: String, onClick: () -> Unit) =
-    Text(label, Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp))
+private fun Nav(icon: Int, onClick: () -> Unit) =
+    Box(Modifier.clip(CircleShape).clickable(onClick = onClick).padding(7.dp)) { Sym(icon, size = 18.dp) }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -345,7 +355,7 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             // Arc-style "/" marker when a pinned tab has navigated away from its pinned URL
             if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) Text("/ ")
             Text(t.title.ifBlank { host(t.url) }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("✕", Modifier.clickable { pool.close(t.id) }.padding(start = 8.dp))
+            Box(Modifier.padding(start = 4.dp).clip(CircleShape).clickable { pool.close(t.id) }.padding(4.dp)) { Sym(R.drawable.ic_close, size = 14.dp) }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
@@ -423,7 +433,9 @@ internal fun SiteIcon(url: String, size: Dp, fallback: String) {
         Box(
             Modifier.size(size).clip(shape).background(LocalContentColor.current.copy(alpha = .15f)),
             contentAlignment = Alignment.Center,
-        ) { Text(fallback, fontSize = (size.value * .6f).sp) }
+        ) {
+            if (!isWeb) Sym(R.drawable.ic_home, size = size * .75f) else Text(fallback, fontSize = (size.value * .6f).sp)
+        }
     }
 }
 

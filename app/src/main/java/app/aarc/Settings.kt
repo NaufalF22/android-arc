@@ -125,7 +125,7 @@ private fun SectionPane(section: Section, store: Store, pool: WebPool, ui: UiSta
             TextButton(
                 { ui.settingsOpen = false },
                 colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
-            ) { Text("✕") }
+            ) { Sym(R.drawable.ic_close, size = 18.dp) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
             when (section) {
@@ -198,7 +198,7 @@ private fun Spaces(store: Store, pool: WebPool) {
         }
     }
     Text(
-        "Create Spaces with ＋ in the sidebar. Spaces can share a profile when you create them.",
+        "Create Spaces with the + button at the bottom right of the sidebar. Spaces can share a profile when you create them.",
         Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall,
         color = LocalContentColor.current.copy(alpha = .65f),
     )
@@ -348,7 +348,10 @@ private fun <T> Select(value: T, options: List<Pair<T, String>>, onChange: (T) -
             { open = true },
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
-        ) { Text((options.firstOrNull { it.first == value }?.second ?: "") + "  ▾") }
+        ) {
+            Text(options.firstOrNull { it.first == value }?.second ?: "")
+            Sym(R.drawable.ic_expand_more, Modifier.padding(start = 2.dp), size = 18.dp)
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (v, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { onChange(v); open = false })
