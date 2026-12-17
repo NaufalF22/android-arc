@@ -251,27 +251,27 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             items(today, key = { it.id }) { TabItem(store, pool, ui, it, it.id == active?.id) }
         }
 
-        // Space switcher: bottom of the sidebar, centered
+        // Bottom bar: Library on the left, spaces centered, and New Space on the right.
         HorizontalDivider(color = line)
         Row(
             Modifier.fillMaxWidth().padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Library stays anchored at the bottom-left of the sidebar.
             Box(Modifier.clip(CircleShape).clickable { ui.libraryOpen = true }.padding(8.dp)) {
                 Sym(R.drawable.ic_inventory_2, size = 20.dp)
             }
-            Spacer(Modifier.width(8.dp))
-            store.state.spaces.forEach { sp ->
-                Text(
-                    sp.emoji,
-                    Modifier.clip(CircleShape)
-                        .background(if (sp.id == space.id) Color(sp.color).copy(alpha = .35f) else Color.Transparent)
-                        .clickable { store.selectSpace(sp.id) }.padding(8.dp),
-                )
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                store.state.spaces.forEach { sp ->
+                    Text(
+                        sp.emoji,
+                        Modifier.clip(CircleShape)
+                            .background(if (sp.id == space.id) Color(sp.color).copy(alpha = .35f) else Color.Transparent)
+                            .clickable { store.selectSpace(sp.id) }.padding(8.dp),
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
-            // New Space: a round button in the bottom-right corner of the sidebar
             Box(
                 Modifier.clip(CircleShape).background(LocalContentColor.current.copy(alpha = .12f))
                     .clickable { ui.newSpace = true }.padding(7.dp),
