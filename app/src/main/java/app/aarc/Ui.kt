@@ -189,7 +189,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             Nav(R.drawable.ic_refresh) { pool.reload() }
             Nav(R.drawable.ic_settings) { ui.settingsOpen = true }
             Spacer(Modifier.weight(1f))
-            Nav(if (ui.sidebar) R.drawable.ic_left_panel_close else R.drawable.ic_push_pin) { ui.sidebar = !ui.sidebar }
+            Nav(if (ui.sidebar) R.drawable.ic_left_panel_close else R.drawable.ic_view_sidebar) { ui.sidebar = !ui.sidebar }
         }
         val ctx = LocalContext.current
         val shownUrl = active?.url?.takeIf { it != START_URL }
@@ -204,6 +204,13 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (shownUrl != null) {
+                    val marked = store.isBookmarked(space.profile, shownUrl)
+                    Box(
+                        Modifier.clip(CircleShape).clickable {
+                            store.toggleBookmark(space.profile, shownUrl, active?.title ?: "")
+                            Toast.makeText(ctx, if (marked) "Bookmark removed" else "Bookmarked", Toast.LENGTH_SHORT).show()
+                        }.padding(6.dp),
+                    ) { Sym(if (marked) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark_add, size = 16.dp) }
                     Box(Modifier.padding(end = 4.dp).clip(CircleShape).clickable { copyLink(ctx, shownUrl) }.padding(6.dp)) { Sym(R.drawable.ic_content_copy, size = 16.dp) }
                 }
             }

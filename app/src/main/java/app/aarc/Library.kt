@@ -3,10 +3,12 @@ package app.aarc
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -28,7 +30,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
 
-private enum class LibTab(val label: String) { HISTORY("History"), DOWNLOADS("Downloads") }
+private enum class LibTab(val label: String) { HISTORY("History"), BOOKMARKS("Bookmarks"), DOWNLOADS("Downloads") }
 
 /** History (per Space profile) and downloads, opened from the bucket button next to the Spaces. */
 @Composable
@@ -49,6 +51,7 @@ fun LibrarySheet(store: Store, ui: UiState) {
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
                     Column(Modifier.fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                             LibTab.values().forEach { t ->
                                 Text(
                                     t.label,
@@ -57,11 +60,12 @@ fun LibrarySheet(store: Store, ui: UiState) {
                                         .clickable { tab = t }.padding(horizontal = 14.dp, vertical = 6.dp),
                                 )
                             }
-                            Spacer(Modifier.weight(1f))
+                            }
                             TextButton({ ui.libraryOpen = false }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Sym(R.drawable.ic_close, size = 18.dp) }
                         }
                         when (tab) {
                             LibTab.HISTORY -> HistoryTab(store, ui)
+                            LibTab.BOOKMARKS -> BookmarksTab(store, ui)
                             LibTab.DOWNLOADS -> DownloadsTab(store)
                         }
                     }
@@ -144,6 +148,61 @@ private fun HistoryTab(store: Store, ui: UiState) {
             confirmButton = { TextButton({ store.clearHistory(space.profile); confirm = false }) { Text("Clear") } },
             dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun BookmarksTab(store: Store, ui: UiState) {
+    val space = store.space
+    var q by remember { mutableStateOf("") }
+    val items = store.state.bookmarks.filter {
+        it.profile == space.profile && (q.isBlank() || (it.title + " " + it.url).contains(q, ignoreCase = true))
+    }
+    val current = store.tab?.takeIf { it.url != START_URL }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                q, { q = it }, Modifier.weight(1f), singleLine = true,
+                placeholder = { Text("Search bookmarks in “${space.name}”") },
+            )
+            if (current != null) {
+                val marked = store.isBookmarked(space.profile, current.url)
+                TextButton(
+                    { store.toggleBookmark(space.profile, current.url, current.title) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+                ) {
+                    Sym(if (marked) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark_add, size = 18.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (marked) "Saved" else "Add page")
+                }
+            }
+        }
+        if (items.isEmpty()) {
+            Text(
+                "No bookmarks yet. Use the bookmark button next to the address, or “Add page” here.",
+                Modifier.padding(16.dp), color = LocalContentColor.current.copy(alpha = .65f),
+            )
+        }
+        LazyColumn(Modifier.weight(1f)) {
+            items(items, key = { it.id }) { b ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .clickable { store.openTab(b.url); ui.libraryOpen = false }.padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SiteIcon(b.url, 18.dp, host(b.url).take(1).uppercase())
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(b.title.ifBlank { host(b.url) }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            host(b.url), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = .65f),
+                        )
+                    }
+                    Box(Modifier.clip(CircleShape).clickable { store.deleteBookmark(b.id) }.padding(6.dp)) { Sym(R.drawable.ic_close, size = 16.dp) }
+                }
+            }
+        }
     }
 }
 

@@ -26,6 +26,16 @@ data class HistoryItem(
     val profile: String,
 )
 
+/** A saved page. Like history, bookmarks belong to a profile, so Spaces with separate profiles keep separate bookmarks. */
+@Serializable
+data class BookmarkItem(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String,
+    val title: String = "",
+    val time: Long = System.currentTimeMillis(),
+    val profile: String,
+)
+
 @Serializable enum class DlState { RUNNING, DONE, FAILED, CANCELED }
 
 @Serializable
@@ -96,6 +106,7 @@ data class AppState(
     val settings: AppSettings = AppSettings(),
     val history: List<HistoryItem> = emptyList(),
     val downloads: List<DownloadItem> = emptyList(),
+    val bookmarks: List<BookmarkItem> = emptyList(),
 )
 
 private val PALETTE = longArrayOf(0xFF6750A4, 0xFF1E88E5, 0xFF43A047, 0xFFFB8C00, 0xFFE53935)
@@ -195,6 +206,21 @@ class Store(private val file: File) {
 
     fun deleteHistory(id: String) = update { it.copy(history = it.history.filter { h -> h.id != id }) }
     fun clearHistory(profile: String) = update { it.copy(history = it.history.filter { h -> h.profile != profile }) }
+
+    fun isBookmarked(profile: String, url: String): Boolean =
+        state.bookmarks.any { it.profile == profile && it.url == url }
+
+    /** Adds the page to the bookmarks, or removes it if it is already there. */
+    fun toggleBookmark(profile: String, url: String, title: String) {
+        if (!(url.startsWith("http://") || url.startsWith("https://"))) return
+        update { s ->
+            val existing = s.bookmarks.firstOrNull { it.profile == profile && it.url == url }
+            if (existing != null) s.copy(bookmarks = s.bookmarks.filter { it.id != existing.id })
+            else s.copy(bookmarks = listOf(BookmarkItem(url = url, title = title, profile = profile)) + s.bookmarks)
+        }
+    }
+
+    fun deleteBookmark(id: String) = update { it.copy(bookmarks = it.bookmarks.filter { b -> b.id != id }) }
 
     fun addDownload(d: DownloadItem) = update { it.copy(downloads = (listOf(d) + it.downloads).take(200)) }
     fun updateDownload(id: String, f: (DownloadItem) -> DownloadItem) =

@@ -16,11 +16,11 @@ Native Android browser with an Arc-style UI, inspired by YARC. Kotlin + Jetpack 
 - Colors follow Monet / Material You (Android 12+); text is picked to contrast with the background. Space switcher is centered at the bottom of the sidebar.
 - Settings (⚙ next to reload, or Ctrl+,): search engine, archive timing, theme, sidebar width/side, reduce motion, Spaces (rename, emoji, delete), shortcuts list, About.
 - Start page: "＋ New Tab" opens it (search box, pinned/favorite sites, recently closed); it is also shown when no tab is open. Ctrl+T still opens the command bar.
-- 📋 next to the address copies the page link.
+- Bookmark and copy-link buttons sit at the right end of the address bar.
 - Monet colors are built from the wallpaper (Settings > Appearance > Colors: Wallpaper / System dynamic / Space color).
 - Tabs, favorites and start-page tiles show the site's icon, fetched from the site itself and cached.
 - App icon: adaptive launcher icon (plus a themed single-color version for Android 13+).
-- Library (🪣 left of the Spaces, or Ctrl+H): per-profile history and a downloads list (files go to the Downloads folder).
+- Library (archive button left of the Spaces, or Ctrl+H): per-profile history and bookmarks, and a downloads list (files go to the Downloads folder).
 - Extensions (Settings > Extensions): install signed WebExtensions from addons.mozilla.org, a link or a file; enable/disable/remove. No toolbar popups yet.
 - Icons are Material Symbols (Outlined) vector drawables in res/drawable (Apache-2.0). Add more with `python3 tools/fetch_symbols.py <name>`.
 - State saved to `state.json`; Today tabs idle for 12 h are archived on launch.

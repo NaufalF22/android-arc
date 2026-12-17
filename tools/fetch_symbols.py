@@ -7,7 +7,7 @@ import re
 import sys
 import urllib.request
 
-DEFAULT = ["add", "refresh", "arrow_back", "arrow_forward", "settings", "left_panel_close", "push_pin",
+DEFAULT = ["add", "refresh", "arrow_back", "arrow_forward", "settings", "left_panel_close", "view_sidebar", "bookmark_add", "bookmark_added",
            "content_copy", "inventory_2", "close", "expand_more", "description", "home"]
 BASE = "https://raw.githubusercontent.com/google/material-design-icons/master/symbols/android/{n}/materialsymbolsoutlined/{n}_24px.xml"
 
