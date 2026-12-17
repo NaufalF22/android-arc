@@ -255,13 +255,13 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
         HorizontalDivider(color = line)
         Row(
             Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Spacer(Modifier.weight(1f))
-            // Library: history and downloads
-            Box(Modifier.clip(CircleShape).clickable { ui.libraryOpen = true }.padding(8.dp)) { Sym(R.drawable.ic_inventory_2, size = 20.dp) }
-            Spacer(Modifier.width(4.dp))
+            // Library stays anchored at the bottom-left of the sidebar.
+            Box(Modifier.clip(CircleShape).clickable { ui.libraryOpen = true }.padding(8.dp)) {
+                Sym(R.drawable.ic_inventory_2, size = 20.dp)
+            }
+            Spacer(Modifier.width(8.dp))
             store.state.spaces.forEach { sp ->
                 Text(
                     sp.emoji,
