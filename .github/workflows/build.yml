@@ -1,3 +1,4 @@
+
 name: Build APK
 
 on:
@@ -20,8 +21,7 @@ on:
         required: false
 
 env:
-  BASE_VERSION: "0.1.0"   # version name used for nightly and dev builds
-
+  BASE_VERSION: "0.1.0"
 
 concurrency:
   group: build-${{ github.ref }}
@@ -31,9 +31,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # only used to attach the APK to a release on v* tags
-    steps:
+      contents: write
 
+    steps:
       - uses: actions/checkout@v7
 
       - name: Work out channel and version
@@ -67,7 +67,7 @@ jobs:
             nightly)     VERSION="$BASE_VERSION-nightly"; TAG=nightly ;;
             *)           VERSION="$BASE_VERSION-dev" ;;
           esac
-          CODE="$GITHUB_RUN_NUMBER"   # always increases, so newer builds can update older ones
+          CODE="$GITHUB_RUN_NUMBER"
           {
             echo "channel=$CHANNEL"
             echo "tag=$TAG"
@@ -79,10 +79,11 @@ jobs:
 
       - uses: actions/setup-java@v6
         with:
-         distribution: temurin
-         java-version: '25'
+          distribution: temurin
+          java-version: '25'
+
       - run: java --version
-  
+
       - uses: android-actions/setup-android@v4
         with:
           packages: ''
@@ -108,14 +109,14 @@ jobs:
           else
             echo "::warning::No signing secrets found. This APK is debug-signed with a random key, so it can't update over another build."
           fi
-     
+
       - name: Build APK
         env:
           APP_VERSION_NAME: ${{ steps.meta.outputs.version }}
           APP_VERSION_CODE: ${{ steps.meta.outputs.code }}
         run: gradle :app:assembleRelease --stacktrace
 
-     - name: Name the APK
+      - name: Name the APK
         env:
           APK: ${{ steps.meta.outputs.apk }}
         run: cp app/build/outputs/apk/release/app-release.apk "$APK"
@@ -123,10 +124,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: aarc-android
-          path: *.apk
+          path: '*.apk'
           if-no-files-found: error
 
-       - name: Publish release
+      - name: Publish release
         if: steps.meta.outputs.channel != 'none'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,7 +140,6 @@ jobs:
           set -euo pipefail
           case "$CHANNEL" in
             nightly)
-              # One rolling release: remove the previous one (and its tag), then publish the new build.
               gh release delete nightly --cleanup-tag --yes || true
               gh release create nightly "$APK" --target "$GITHUB_SHA" --prerelease \
                 --title "Nightly $VERSION ($CODE)" \
@@ -149,7 +149,6 @@ jobs:
               FLAGS=()
               [ "$CHANNEL" = beta ] && FLAGS+=(--prerelease)
               if gh release view "$TAG" >/dev/null 2>&1; then
-                # The release already exists (made in the UI, or a re-run): replace any older APK on it.
                 for a in $(gh release view "$TAG" --json assets --jq '.assets[].name | select(test("^aarc-.*\\.apk$"))'); do
                   gh release delete-asset "$TAG" "$a" --yes
                 done
