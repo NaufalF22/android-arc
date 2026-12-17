@@ -23,8 +23,12 @@ import androidx.compose.ui.window.DialogProperties
 
 // Two-pane settings sheet modelled on YARC's: section list on the left, grouped rows on the right.
 
-private enum class Section(val label: String) {
-    GENERAL("General"), SPACES("Spaces & Profiles"), EXTENSIONS("Extensions"), SHORTCUTS("Keyboard Shortcuts"), ABOUT("About")
+private enum class Section(val label: String, val icon: Int) {
+    GENERAL("General", R.drawable.ic_tune),
+    SPACES("Spaces & Profiles", R.drawable.ic_grid_view),
+    EXTENSIONS("Extensions", R.drawable.ic_extension),
+    SHORTCUTS("Keyboard Shortcuts", R.drawable.ic_keyboard),
+    ABOUT("About", R.drawable.ic_info),
 }
 
 private val ARCHIVE_OPTIONS = listOf(
@@ -94,12 +98,16 @@ private fun SectionNav(current: Section, compact: Boolean, onSelect: (Section) -
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Section.values().forEach { sec ->
-                Text(
-                    sec.label,
+                Row(
                     Modifier.clip(RoundedCornerShape(16.dp))
                         .background(if (sec == current) LocalContentColor.current.copy(alpha = .18f) else Color.Transparent)
                         .clickable { onSelect(sec) }.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Sym(sec.icon, size = 18.dp)
+                    Text(sec.label)
+                }
             }
         }
     } else {
@@ -113,12 +121,16 @@ private fun SectionNav(current: Section, compact: Boolean, onSelect: (Section) -
                 Text("Settings", style = MaterialTheme.typography.titleSmall)
             }
             Section.values().forEach { sec ->
-                Text(
-                    sec.label,
+                Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                         .background(if (sec == current) LocalContentColor.current.copy(alpha = .14f) else Color.Transparent)
                         .clickable { onSelect(sec) }.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Sym(sec.icon, size = 20.dp)
+                    Text(sec.label)
+                }
             }
         }
     }
