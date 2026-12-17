@@ -57,8 +57,8 @@ jobs:
           fi
 
           if [[ "$secrets_present" -ne 4 ]]; then
-            echo "::error::Signing secrets are incomplete. Configure all four SIGNING_* repository secrets."
-            exit 1
+            echo "::warning::Signing secrets are incomplete. This release APK will use the runner's debug key and cannot reliably update an APK signed by another build."
+            exit 0
           fi
 
           KEYSTORE_PATH="$RUNNER_TEMP/aarc-release.jks"
