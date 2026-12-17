@@ -51,20 +51,40 @@ jobs:
             fi
           done
 
-          if [[ "$secrets_present" -eq 0 ]]; then
-            echo "::warning::No signing secrets found. This release APK will use the runner's debug key and cannot reliably update an APK signed by another build."
-            exit 0
-          fi
-
-          if [[ "$secrets_present" -ne 4 ]]; then
-            echo "::error::Signing secrets are incomplete. Configure all four SIGNING_* repository secrets."
-            exit 1
-          fi
-
           KEYSTORE_PATH="$RUNNER_TEMP/aarc-release.jks"
-          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          test -s "$KEYSTORE_PATH"
-          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null
+
+          if [[ "$secrets_present" -eq 0 ]]; then
+            echo "::warning::No signing secrets found. Generating a temporary keystore for this CI build. APKs from separate builds will not share an update-compatible signing key."
+            STORE_PASSWORD="$(openssl rand -hex 24)"
+            KEY_PASSWORD="$STORE_PASSWORD"
+            KEY_ALIAS="aarc-ci"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype JKS \
+              -storepass "$STORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Aarc CI, OU=Build, O=Aarc, L=Unknown, ST=Unknown, C=US"
+            {
+              echo "SIGNING_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+              echo "SIGNING_KEY_ALIAS=$KEY_ALIAS"
+              echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          elif [[ "$secrets_present" -ne 4 ]]; then
+            echo "::error::Signing secrets are incomplete. Configure all four SIGNING_* repository secrets, or remove all four to use a temporary CI key."
+            exit 1
+          else
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            test -s "$KEYSTORE_PATH"
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null
+            {
+              echo "SIGNING_KEYSTORE_PASSWORD=$SIGNING_KEYSTORE_PASSWORD"
+              echo "SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS"
+              echo "SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          fi
+
           echo "SIGNING_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "Release keystore configured."
 
