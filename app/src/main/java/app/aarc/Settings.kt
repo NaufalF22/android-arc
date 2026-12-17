@@ -104,7 +104,14 @@ private fun SectionNav(current: Section, compact: Boolean, onSelect: (Section) -
         }
     } else {
         Column(Modifier.width(168.dp).fillMaxHeight().background(LocalContentColor.current.copy(alpha = .06f)).padding(8.dp)) {
-            Text("Settings", Modifier.padding(8.dp), style = MaterialTheme.typography.titleSmall)
+            Row(
+                Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Sym(R.drawable.ic_settings, size = 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Settings", style = MaterialTheme.typography.titleSmall)
+            }
             Section.values().forEach { sec ->
                 Text(
                     sec.label,
