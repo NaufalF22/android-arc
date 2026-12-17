@@ -1,4 +1,3 @@
-
 name: Build APK
 
 on:
@@ -16,7 +15,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
@@ -35,18 +34,53 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build APK
+      - name: Configure release signing
         env:
-          APP_VERSION_NAME: ${{ steps.meta.outputs.version }}
-          APP_VERSION_CODE: ${{ steps.meta.outputs.code }}
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          secrets_present=0
+          for value in "$SIGNING_KEYSTORE_BASE64" "$SIGNING_KEYSTORE_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_PASSWORD"; do
+            if [[ -n "$value" ]]; then
+              secrets_present=$((secrets_present + 1))
+            fi
+          done
+
+          if [[ "$secrets_present" -eq 0 ]]; then
+            echo "::warning::No signing secrets found. This release APK will use the runner's debug key and cannot reliably update an APK signed by another build."
+            exit 0
+          fi
+
+          if [[ "$secrets_present" -ne 4 ]]; then
+            echo "::error::Signing secrets are incomplete. Configure all four SIGNING_* repository secrets."
+            exit 1
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/aarc-release.jks"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null
+          echo "SIGNING_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "Release keystore configured."
+
+      - name: Build release APK
         run: gradle :app:assembleRelease --stacktrace
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/*.apk "aarc-android-debug-${GITHUB_SHA::7}.apk"
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          cp "$APK" "aarc-android-release-${GITHUB_SHA::7}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: aarc-android-debug
-          path: aarc-android-debug-*.apk
+          name: aarc-android-release
+          path: aarc-android-release-*.apk
           if-no-files-found: error
-
