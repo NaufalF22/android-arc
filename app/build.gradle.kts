@@ -5,8 +5,12 @@ plugins {
 }
 
 // The CI workflow writes the decoded keystore path to this environment variable.
-// Local builds without signing secrets use the standard debug key for the release variant.
-val releaseKeystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
+// Use it only when it points to a real file; otherwise use the standard debug key.
+val releaseKeystoreFile = providers.environmentVariable("SIGNING_KEYSTORE_PATH")
+    .orNull
+    ?.takeIf { it.isNotBlank() }
+    ?.let { file(it) }
+    ?.takeIf { it.isFile }
 
 android {
     namespace = "app.aarc"
@@ -27,9 +31,9 @@ android {
     }
 
     signingConfigs {
-        if (releaseKeystorePath != null) {
+        if (releaseKeystoreFile != null) {
             create("release") {
-                storeFile = file(releaseKeystorePath)
+                storeFile = releaseKeystoreFile
                 storePassword = System.getenv("SIGNING_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("SIGNING_KEY_ALIAS")
                 keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
@@ -41,7 +45,7 @@ android {
         getByName("release") {
             // Always produce an installable APK. Configure the four GitHub secrets
             // to use a permanent key that remains compatible across CI builds.
-            signingConfig = if (releaseKeystorePath != null) {
+            signingConfig = if (releaseKeystoreFile != null) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
