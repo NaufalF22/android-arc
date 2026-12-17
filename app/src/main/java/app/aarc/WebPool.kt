@@ -1,5 +1,6 @@
 package app.aarc
 
+import android.net.Uri
 import android.content.Context
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
@@ -80,13 +81,26 @@ class WebPool(private val ctx: Context, private val store: Store) {
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
-                if (url != null) {
+                if (url != null && !url.startsWith("file:///android_asset/aarc_error.html")) {
                     store.relocated(id, url)
                     store.recordVisit(profile, url)
                 }
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { canBack[id] = canGoBack }
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { canFwd[id] = canGoForward }
+
+            // Show a local browser-style error page for failed top-level navigations.
+            override fun onLoadError(
+                session: GeckoSession,
+                uri: String?,
+                error: org.mozilla.geckoview.WebRequestError,
+            ): GeckoResult<String> {
+                val failedUrl = Uri.encode(uri.orEmpty())
+                val message = Uri.encode(error.message ?: "The page could not be loaded.")
+                return GeckoResult.fromValue(
+                    "file:///android_asset/aarc_error.html?url=$failedUrl&code=${error.code}&category=${error.category}&message=$message"
+                )
+            }
 
             // window.open(): Google sign-in popups need a real child window that keeps its opener,
             // so hand Gecko a new session and show it as a new tab.
