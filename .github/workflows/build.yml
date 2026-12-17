@@ -5,11 +5,27 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Where to publish this build
+        type: choice
+        options: [none, nightly, beta, stable]
+        default: none
+      tag:
+        description: "Tag for beta/stable, e.g. v0.2.0 (not used for nightly)"
+        type: string
+        required: false
+
+env:
+  BASE_VERSION: "0.1.0"   # version name used for nightly and dev builds
+
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -19,6 +35,48 @@ jobs:
     steps:
 
       - uses: actions/checkout@v7
+
+      - name: Work out channel and version
+        id: meta
+        env:
+          EVENT: ${{ github.event_name }}
+          REL_TAG: ${{ github.event.release.tag_name }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          CHANNEL=none
+          TAG=""
+          if [ "$EVENT" = release ]; then TAG="$REL_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then TAG="$GITHUB_REF_NAME"
+          fi
+          if [ -n "$TAG" ]; then
+            if [[ "$TAG" == *-* ]]; then CHANNEL=beta; else CHANNEL=stable; fi
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            CHANNEL="${INPUT_CHANNEL:-none}"
+            TAG="${INPUT_TAG:-}"
+            if [[ "$CHANNEL" =~ ^(beta|stable)$ && -z "$TAG" ]]; then
+              echo "::error::Enter a tag such as v0.2.0 when publishing to beta or stable."
+              exit 1
+            fi
+          elif [ "$EVENT" = push ]; then
+            CHANNEL=nightly
+          fi
+          case "$CHANNEL" in
+            stable|beta) VERSION="${TAG#v}" ;;
+            nightly)     VERSION="$BASE_VERSION-nightly"; TAG=nightly ;;
+            *)           VERSION="$BASE_VERSION-dev" ;;
+          esac
+          CODE="$GITHUB_RUN_NUMBER"   # always increases, so newer builds can update older ones
+          {
+            echo "channel=$CHANNEL"
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "code=$CODE"
+            echo "apk=aarc-$VERSION-$CODE.apk"
+          } >> "$GITHUB_OUTPUT"
+          echo "Channel: $CHANNEL, version: $VERSION ($CODE)"
+
       - uses: actions/setup-java@v6
         with:
          distribution: temurin
@@ -31,22 +89,74 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
-      
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
 
-      - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk "aarc-android-debug-${GITHUB_SHA::7}.apk"
+      - name: Prepare signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/aarc-release.jks"
+            {
+              echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/aarc-release.jks"
+              echo "SIGNING_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "SIGNING_KEY_ALIAS=$KEY_ALIAS"
+              echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing secrets found. This APK is debug-signed with a random key, so it can't update over another build."
+          fi
+     
+      - name: Build APK
+        env:
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.meta.outputs.code }}
+        run: gradle :app:assembleRelease --stacktrace
+
+     - name: Name the APK
+        env:
+          APK: ${{ steps.meta.outputs.apk }}
+        run: cp app/build/outputs/apk/release/app-release.apk "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: aarc-android-debug
-          path: aarc-android-debug-*.apk
+          name: aarc-android
+          path: *.apk
           if-no-files-found: error
 
-      - name: Attach APK to GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: aarc-android-debug-*.apk
-          generate_release_notes: true
+       - name: Publish release
+        if: steps.meta.outputs.channel != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CODE: ${{ steps.meta.outputs.code }}
+          APK: ${{ steps.meta.outputs.apk }}
+        run: |
+          set -euo pipefail
+          case "$CHANNEL" in
+            nightly)
+              # One rolling release: remove the previous one (and its tag), then publish the new build.
+              gh release delete nightly --cleanup-tag --yes || true
+              gh release create nightly "$APK" --target "$GITHUB_SHA" --prerelease \
+                --title "Nightly $VERSION ($CODE)" \
+                --notes "Automated build of $GITHUB_SHA. Nightly builds can be unstable."
+              ;;
+            beta|stable)
+              FLAGS=()
+              [ "$CHANNEL" = beta ] && FLAGS+=(--prerelease)
+              if gh release view "$TAG" >/dev/null 2>&1; then
+                # The release already exists (made in the UI, or a re-run): replace any older APK on it.
+                for a in $(gh release view "$TAG" --json assets --jq '.assets[].name | select(test("^aarc-.*\\.apk$"))'); do
+                  gh release delete-asset "$TAG" "$a" --yes
+                done
+                gh release upload "$TAG" "$APK" --clobber
+              else
+                gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
+                  --title "AARC $VERSION" --generate-notes "${FLAGS[@]}"
+              fi
+              ;;
+          esac
