@@ -4,6 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// The CI workflow writes the decoded keystore path to this environment variable.
+// Local builds without signing secrets use the standard debug key for the release variant.
+val releaseKeystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
+
 android {
     namespace = "app.aarc"
     // GeckoView's AndroidX dependencies require API 37.2 (a minor SDK release), which only the block form can express.
@@ -21,6 +25,30 @@ android {
         // GeckoView ships big native libs per CPU type: keep only the ones a Googlebook/phone uses
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
+
+    signingConfigs {
+        if (releaseKeystorePath != null) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("SIGNING_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            // Always produce an installable APK. Configure the four GitHub secrets
+            // to use a permanent key that remains compatible across CI builds.
+            signingConfig = if (releaseKeystorePath != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
     packaging { jniLibs { useLegacyPackaging = true } }
     buildFeatures { compose = true }
     // Kotlin's jvmTarget follows these options (built-in Kotlin), so there is no kotlinOptions block.
