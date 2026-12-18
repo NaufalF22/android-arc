@@ -376,6 +376,7 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             Box(
                 Modifier.clip(CircleShape).clickable {
                     if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) {
+                        store.selectTab(t.id)
                         store.resetPinned(t.id)
                         pool.drop(t.id)
                     } else {
