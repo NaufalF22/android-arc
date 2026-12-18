@@ -8,7 +8,7 @@ import kotlin.math.abs
 
 /**
  * Back/forward gestures:
- *  - Touchpad: two-finger horizontal swipe.
+ *  - Touchpad: two-finger horizontal swipe over the page = back/forward; over the sidebar = change Space.
  *  - Touchscreen: one-finger swipe inward from either screen edge.
  * Settings > Gestures can reverse touchpad scrolling direction.
  */
@@ -48,7 +48,8 @@ class SwipeNav(
         if (ev.classification != MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE) return false
         val dx = ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE)
         val dy = ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE)
-        if (inSidebar(ev.x) && abs(dy) > abs(dx)) return accumulateSpace(ev.eventTime, dy)
+        // Horizontal swipes over the sidebar cycle Spaces; the same gesture over the page navigates history.
+        if (inSidebar(ev.x) && abs(dx) > abs(dy)) return accumulateSpace(ev.eventTime, dx)
         return accumulate(ev.eventTime, dx, dy)
     }
 
@@ -63,8 +64,8 @@ class SwipeNav(
         spaceY += dy
         if (abs(spaceY) >= threshold()) {
             spaceFired = true
-            // Android reports touchpad scroll opposite to finger travel: positive Y is a finger swipe up.
-            changeSpace(if (spaceY > 0f) 1 else -1)
+            // Android reports touchpad scroll opposite to finger travel: negative X is a finger swipe right.
+            changeSpace(if (spaceY < 0f) 1 else -1)
             return true
         }
         return false
