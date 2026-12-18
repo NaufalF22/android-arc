@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import java.io.File
 
 class UiState {
@@ -19,6 +21,10 @@ class UiState {
     var libraryOpen by mutableStateOf(false)
     var splitPicker by mutableStateOf(false)
     var splitTabId by mutableStateOf<String?>(null)
+    var draggedTabId by mutableStateOf<String?>(null)
+    var dragPosition by mutableStateOf(Offset.Zero)
+    var pinDropBounds by mutableStateOf<Rect?>(null)
+    var webDropBounds by mutableStateOf<Rect?>(null)
     var sidebarWidth by mutableStateOf(272f) // dp; saved in AppState when a drag ends
     var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing
     var hint by mutableStateOf(0)         // -1 / +1: arrow flashed after a swipe went back / forward
@@ -35,11 +41,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = Store(File(filesDir, "state.json")).also { it.sweep(); it.failStaleDownloads() }
         pool = WebPool(this, store)
-        swipe = SwipeNav(this, { store.state.settings }) { dir ->
-            val moved = if (dir < 0) pool.canGoBack().also { if (it) pool.back() }
-            else pool.canGoForward().also { if (it) pool.forward() }
-            if (moved) { ui.hint = dir; ui.hintTick = System.nanoTime() }
-        }
+        swipe = SwipeNav(
+            this,
+            { store.state.settings },
+            { dir ->
+                val moved = if (dir < 0) pool.canGoBack().also { if (it) pool.back() }
+                else pool.canGoForward().also { if (it) pool.forward() }
+                if (moved) { ui.hint = dir; ui.hintTick = System.nanoTime() }
+            },
+            inSidebar = { x ->
+                if (!ui.sidebar) false else {
+                    val width = store.state.sidebarDp * resources.displayMetrics.density
+                    if (store.state.settings.sidebarRight) x >= resources.displayMetrics.widthPixels - width else x <= width
+                }
+            },
+            changeSpace = { direction ->
+                val spaces = store.state.spaces
+                val index = spaces.indexOfFirst { it.id == store.state.activeSpace }
+                if (index >= 0) store.spaceAt((index + direction).coerceIn(0, spaces.lastIndex))
+            },
+        )
         ui.sidebarWidth = store.state.sidebarDp
         ui.sidebar = store.state.sidebarShown
         Favicons.init(applicationContext)
