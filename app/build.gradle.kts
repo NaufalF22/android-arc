@@ -24,8 +24,9 @@ android {
         applicationId = "app.aarc.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes these in (the build number always increases, which is how the in-app updater spots newer builds)
+        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("APP_VERSION_NAME") ?: "0.1.0"
         // GeckoView ships big native libs per CPU type: keep only the ones a Googlebook/phone uses
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

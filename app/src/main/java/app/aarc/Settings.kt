@@ -152,7 +152,7 @@ private fun SectionPane(section: Section, store: Store, pool: WebPool, ui: UiSta
                 Section.SPACES -> Spaces(store, pool)
                 Section.EXTENSIONS -> ExtensionsPane(pool)
                 Section.SHORTCUTS -> Shortcuts()
-                Section.ABOUT -> About()
+                Section.ABOUT -> About(store)
             }
         }
     }
@@ -194,6 +194,20 @@ private fun General(store: Store, ui: UiState) {
         }
         ToggleRow("Reduce motion", "The floating sidebar appears without sliding.", st.reduceMotion) { on ->
             store.setSettings { it.copy(reduceMotion = on) }
+        }
+    }
+    Group("Gestures") {
+        ToggleRow("Two-finger swipe for back and forward", "Touchpad or touch screen: swipe right to go back, left to go forward.", st.swipeNav) { on ->
+            store.setSettings { it.copy(swipeNav = on) }
+        }
+        SettingRow("Swipe distance", "How far to swipe before it counts.") {
+            Select(
+                st.swipeDistance,
+                listOf(SwipeDistance.SHORT to "Short", SwipeDistance.MEDIUM to "Medium", SwipeDistance.LONG to "Long"),
+            ) { d -> store.setSettings { it.copy(swipeDistance = d) } }
+        }
+        ToggleRow("Reverse touchpad direction", "Turn on if swiping the wrong way goes back. It depends on your natural-scrolling setting.", st.swipeReverse) { on ->
+            store.setSettings { it.copy(swipeReverse = on) }
         }
     }
 }
@@ -306,7 +320,7 @@ private fun Shortcuts() {
 }
 
 @Composable
-private fun About() {
+private fun About(store: Store) {
     val ctx = LocalContext.current
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
     Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -316,7 +330,52 @@ private fun About() {
             color = LocalContentColor.current.copy(alpha = .65f),
         )
         Text("An Arc-style browser for Android, inspired by YARC. Not affiliated with The Browser Company.", Modifier.padding(top = 16.dp))
-        Text("AARC collects nothing. Your tabs, Spaces and settings stay on this device.", Modifier.padding(top = 8.dp))
+        Text(
+            "AARC has no analytics or tracking. Your tabs, Spaces and settings stay on this device. On its own it only fetches the icons of pages you open and, if you leave it on, checks GitHub for new versions.",
+            Modifier.padding(top = 8.dp),
+        )
+    }
+    UpdatesGroup(store)
+}
+
+@Composable
+private fun UpdatesGroup(store: Store) {
+    val ctx = LocalContext.current
+    val st = store.state.settings
+    val outline = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current)
+    val tight = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+    Group("Updates") {
+        SettingRow("Channel", "Stable: tested releases. Beta: early releases too. Nightly: every change on main.") {
+            Select(
+                st.updateChannel,
+                listOf(UpdateChannel.STABLE to "Stable", UpdateChannel.BETA to "Beta", UpdateChannel.NIGHTLY to "Nightly"),
+            ) { c ->
+                store.setSettings { it.copy(updateChannel = c) }
+                Updater.reset()
+            }
+        }
+        ToggleRow("Check automatically", "Looks for a new version on GitHub when AARC starts.", st.autoCheckUpdates) { on ->
+            store.setSettings { it.copy(autoCheckUpdates = on) }
+        }
+        SettingRow("Version ${Updater.installedName(ctx)}", Updater.status ?: "Not checked yet.") {
+            if (Updater.busy) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            } else {
+                OutlinedButton({ Updater.check(ctx, st.updateChannel) }, contentPadding = tight, colors = outline) { Text("Check") }
+                Updater.available?.let { found ->
+                    Spacer(Modifier.width(6.dp))
+                    Button({ Updater.downloadAndInstall(ctx, found) }, contentPadding = tight) { Text("Install ${found.name}") }
+                }
+            }
+        }
+    }
+    Updater.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
+    Updater.available?.takeIf { it.notes.isNotBlank() }?.let { found ->
+        Text(
+            "What's new in ${found.name}:\n" + found.notes.trim().take(600),
+            Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall,
+            color = LocalContentColor.current.copy(alpha = .75f),
+        )
     }
 }
 

@@ -32,3 +32,34 @@ Arc import (`StorableSidebar.json`), archive/history UI, split view, Peek, ad bl
 ## Notes
 - Each Space's profile is a Gecko context id: separate cookies, storage and cache.
 - Not compiled or tested yet; fix any build errors from Android Studio and send them back.
+
+## Releasing and updates
+
+The GitHub Action (`.github/workflows/build.yml`) builds a signed release APK named `aarc-<version>-<build number>.apk` and publishes it:
+
+| You do | Channel | Result |
+|---|---|---|
+| push to `main` | nightly | rolling pre-release tagged `nightly` |
+| push a tag like `v0.2.0-beta.1` | beta | pre-release |
+| push a tag like `v0.2.0`, or publish a release in the GitHub UI | stable | release |
+| run the workflow by hand (Actions > Build APK > Run workflow) | your choice | needs a tag for beta/stable |
+
+The app (Settings > About > Updates) follows one of these channels and installs newer builds by comparing the build number.
+It reads `UPDATE_REPO` in `Updater.kt`, so keep that pointing at your repository (it must be public).
+
+### One-time signing setup
+Android only installs an update over an app signed with the same key, so create a key once and keep it (never commit it):
+
+```
+keytool -genkeypair -v -keystore aarc-release.jks -alias aarc -keyalg RSA -keysize 4096 -validity 36500
+base64 -w0 aarc-release.jks | gh secret set SIGNING_KEYSTORE_BASE64
+gh secret set SIGNING_KEYSTORE_PASSWORD
+gh secret set SIGNING_KEY_ALIAS --body aarc
+gh secret set SIGNING_KEY_PASSWORD
+```
+
+Without the four secrets the workflow still builds, using a temporary key per run, so those APKs can't update over each other.
+If publishing fails with 403, check Settings > Actions > General > Workflow permissions ("Read and write").
+
+## Gestures
+Two-finger swipe on a touchpad or touch screen goes back (right) and forward (left). Settings > General > Gestures: on/off, distance, reverse touchpad direction.

@@ -119,6 +119,20 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                 } else {
                     StartPage(store, space, tab)
                 }
+                // A brief arrow after a two-finger swipe goes back or forward.
+                LaunchedEffect(ui.hintTick) { if (ui.hint != 0) { delay(600); ui.hint = 0 } }
+                if (ui.hint != 0) {
+                    Surface(
+                        modifier = Modifier.align(if (ui.hint < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(24.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shadowElevation = 6.dp,
+                    ) {
+                        Box(Modifier.padding(14.dp)) {
+                            Sym(if (ui.hint < 0) R.drawable.ic_arrow_back else R.drawable.ic_arrow_forward, size = 28.dp)
+                        }
+                    }
+                }
             }
             if (ui.sidebar && s.settings.sidebarRight) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
         }

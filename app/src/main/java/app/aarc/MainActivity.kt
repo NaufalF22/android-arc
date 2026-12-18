@@ -3,6 +3,7 @@ package app.aarc
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
@@ -18,20 +19,29 @@ class UiState {
     var libraryOpen by mutableStateOf(false)
     var sidebarWidth by mutableStateOf(272f) // dp; saved in AppState when a drag ends
     var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing
+    var hint by mutableStateOf(0)         // -1 / +1: arrow flashed after a swipe went back / forward
+    var hintTick by mutableStateOf(0L)
 }
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: Store
     private lateinit var pool: WebPool
     private val ui = UiState()
+    private lateinit var swipe: SwipeNav
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(File(filesDir, "state.json")).also { it.sweep(); it.failStaleDownloads() }
         pool = WebPool(this, store)
+        swipe = SwipeNav(this, { store.state.settings }) { dir ->
+            val moved = if (dir < 0) pool.canGoBack().also { if (it) pool.back() }
+            else pool.canGoForward().also { if (it) pool.forward() }
+            if (moved) { ui.hint = dir; ui.hintTick = System.nanoTime() }
+        }
         ui.sidebarWidth = store.state.sidebarDp
         ui.sidebar = store.state.sidebarShown
         Favicons.init(applicationContext)
+        store.state.settings.let { if (it.autoCheckUpdates) Updater.check(applicationContext, it.updateChannel, quiet = true) }
         handle(intent)
         setContent { AarcApp(store, pool, ui) }
     }
@@ -46,6 +56,21 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() { super.onPause(); store.save() }
+
+    // Two-finger swipes are watched here, before the page sees the touches.
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (swipe.onTouchpadGesture(ev)) return true
+        if (swipe.onTouch(ev)) {
+            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL } // let go of the page
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
+        swipe.onGeneric(ev) || super.dispatchGenericMotionEvent(ev)
 
     // Arc-style shortcuts, caught before the page sees them.
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {

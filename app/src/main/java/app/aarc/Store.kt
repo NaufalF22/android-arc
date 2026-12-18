@@ -53,6 +53,12 @@ data class DownloadItem(
 
 @Serializable enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** Which GitHub releases the in-app updater follows (see Updater). */
+@Serializable enum class UpdateChannel { STABLE, BETA, NIGHTLY }
+
+/** How far a two-finger swipe has to travel before it goes back or forward. */
+@Serializable enum class SwipeDistance(val dp: Float) { SHORT(100f), MEDIUM(160f), LONG(260f) }
+
 /** Where the browser's Monet colours come from. */
 @Serializable enum class ColorSource { WALLPAPER, SYSTEM, SPACE }
 
@@ -73,6 +79,11 @@ data class AppSettings(
     val archiveAfterHours: Int = 12, // 0 = never
     val sidebarRight: Boolean = false,
     val reduceMotion: Boolean = false,
+    val updateChannel: UpdateChannel = UpdateChannel.STABLE,
+    val autoCheckUpdates: Boolean = true,
+    val swipeNav: Boolean = true,            // two-finger swipe = back / forward
+    val swipeDistance: SwipeDistance = SwipeDistance.MEDIUM,
+    val swipeReverse: Boolean = false,       // flip the touchpad direction (natural scrolling off)
 )
 
 @Serializable
