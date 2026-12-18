@@ -53,8 +53,6 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.awaitPointerEvent
-import androidx.compose.ui.input.pointer.awaitPointerEventScope
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -612,6 +610,8 @@ private fun WebPageContextDialog(
         if (!value.isNullOrBlank()) copyLink(ctx, value)
         close()
     }
+    val linkUri = linkUri.orEmpty()
+    val imageUri = imageUri.orEmpty()
     AlertDialog(
         onDismissRequest = { close() },
         title = { Text(context.title?.takeIf { it.isNotBlank() }
@@ -630,33 +630,33 @@ private fun WebPageContextDialog(
                         close()
                     }, modifier = Modifier.fillMaxWidth()) { Text("View page source") }
                 }
-                if (!context.linkUri.isNullOrBlank()) {
+                if (linkUri.isNotBlank()) {
                     TextButton(onClick = {
-                        pool.loadInTab(context.tabId, context.linkUri)
+                        pool.loadInTab(context.tabId, linkUri)
                         close()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Open link") }
                     TextButton(onClick = {
-                        store.openTab(context.linkUri)
+                        store.openTab(linkUri)
                         close()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Open link in new tab") }
-                    TextButton(onClick = { copy(context.linkUri) }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { copy(linkUri) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Copy link")
                     }
                     TextButton(onClick = {
-                        Downloads.startUrl(ctx, context.linkUri)
+                        Downloads.startUrl(ctx, linkUri)
                         close()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Download link") }
                 }
-                if (!context.imageUri.isNullOrBlank()) {
+                if (imageUri.isNotBlank()) {
                     TextButton(onClick = {
-                        pool.loadInTab(context.tabId, context.imageUri)
+                        pool.loadInTab(context.tabId, imageUri)
                         close()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Open image") }
                     TextButton(onClick = {
-                        Downloads.startUrl(ctx, context.imageUri)
+                        Downloads.startUrl(ctx, imageUri)
                         close()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Download image") }
-                    TextButton(onClick = { copy(context.imageUri) }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { copy(imageUri) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Copy image address")
                     }
                 }
