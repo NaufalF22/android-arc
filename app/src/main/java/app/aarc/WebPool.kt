@@ -104,23 +104,27 @@ class WebPool(private val ctx: Context, private val store: Store) {
                 prompt: GeckoSession.PromptDelegate.FilePrompt,
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
                 val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
-                pendingFilePrompt?.dismiss()
-                pendingFileResult?.complete(pendingFilePrompt?.dismiss())
+                pendingFilePrompt?.let { old ->
+                    pendingFileResult?.complete(old.dismiss())
+                }
                 pendingFilePrompt = prompt
                 pendingFileResult = result
 
+                val folder = prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.FOLDER
                 val intent = Intent(
-                    if (prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.FOLDER)
-                        Intent.ACTION_OPEN_DOCUMENT_TREE else Intent.ACTION_OPEN_DOCUMENT
-                ).addCategory(Intent.CATEGORY_OPENABLE).apply {
-                    type = prompt.mimeTypes?.firstOrNull() ?: "*/*"
-                    if (!prompt.mimeTypes.isNullOrEmpty() && prompt.mimeTypes.size > 1) {
-                        putExtra(Intent.EXTRA_MIME_TYPES, prompt.mimeTypes)
+                    if (folder) Intent.ACTION_OPEN_DOCUMENT_TREE else Intent.ACTION_OPEN_DOCUMENT
+                ).apply {
+                    if (!folder) {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = prompt.mimeTypes?.firstOrNull() ?: "*/*"
+                        if (!prompt.mimeTypes.isNullOrEmpty() && prompt.mimeTypes.size > 1) {
+                            putExtra(Intent.EXTRA_MIME_TYPES, prompt.mimeTypes)
+                        }
+                        putExtra(
+                            Intent.EXTRA_ALLOW_MULTIPLE,
+                            prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE
+                        )
                     }
-                    putExtra(
-                        Intent.EXTRA_ALLOW_MULTIPLE,
-                        prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE
-                    )
                 }
                 try {
                     (ctx as Activity).startActivityForResult(intent, filePickerRequest)
