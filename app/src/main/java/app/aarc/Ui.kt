@@ -22,6 +22,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
@@ -50,6 +51,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
@@ -112,6 +116,7 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
             Box(
                 Modifier.weight(1f).fillMaxHeight().padding(6.dp)
                     .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
+                    .onGloballyPositioned { ui.webDropBounds = it.boundsInRoot() }
             ) {
                 if (splitTab != null && tab != null) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -131,6 +136,14 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                     }
                 } else {
                     WebPane(store, pool, space, tab, Modifier.fillMaxSize())
+                }
+                if (ui.draggedTabId != null) {
+                    Surface(
+                        Modifier.align(Alignment.Center),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .94f),
+                        shape = RoundedCornerShape(14.dp), shadowElevation = 8.dp,
+                    ) { Text("Drop here to split", Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.titleMedium) }
                 }
                 // A brief arrow after a two-finger swipe goes back or forward.
                 LaunchedEffect(ui.hintTick) { if (ui.hint != 0) { delay(600); ui.hint = 0 } }
@@ -216,7 +229,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             Nav(R.drawable.ic_arrow_forward) { if (pool.canGoForward()) pool.forward() }
             Nav(R.drawable.ic_refresh) { pool.reload() }
             Nav(R.drawable.ic_settings) { ui.settingsOpen = true }
-            SideButton("Split") { ui.splitPicker = true }
+            Nav(R.drawable.ic_multitask) { ui.splitPicker = true }
             Spacer(Modifier.weight(1f))
             Nav(if (ui.sidebar) R.drawable.ic_left_panel_close else R.drawable.ic_view_sidebar) { ui.sidebar = !ui.sidebar }
         }
@@ -245,9 +258,35 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             }
         }
 
+        val pinned = space.tabs.filter { it.kind == Kind.PINNED }
         val favs = space.tabs.filter { it.kind == Kind.FAV }
+        val today = space.tabs.filter { it.kind == Kind.TODAY }
+        val line = LocalContentColor.current.copy(alpha = .15f)
+
+        // Pinned tabs sit directly below the address bar and accept dragged tabs.
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 38.dp, max = 240.dp)
+                .onGloballyPositioned { ui.pinDropBounds = it.boundsInRoot() }
+                .background(
+                    if (ui.draggedTabId != null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .24f)
+                    else Color.Transparent,
+                    RoundedCornerShape(10.dp),
+                )
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 3.dp),
+        ) {
+            if (pinned.isEmpty()) {
+                Text(
+                    if (ui.draggedTabId != null) "Drop here to pin" else "Pinned tabs",
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            } else pinned.forEach { TabItem(store, pool, ui, it, it.id == active?.id) }
+        }
+
         if (favs.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 6.dp)) {
                 favs.forEach { t ->
                     Box(
                         Modifier.padding(end = 6.dp).clip(RoundedCornerShape(10.dp))
@@ -257,15 +296,6 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                     ) { SiteIcon(t.home ?: t.url, 20.dp, host(t.home ?: t.url).take(1).uppercase()) }
                 }
             }
-        }
-
-        val pinned = space.tabs.filter { it.kind == Kind.PINNED }
-        val today = space.tabs.filter { it.kind == Kind.TODAY }
-        val line = LocalContentColor.current.copy(alpha = .15f)
-
-        // Pinned tabs (top)
-        Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-            pinned.forEach { TabItem(store, pool, ui, it, it.id == active?.id) }
         }
 
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = line)
@@ -376,6 +406,7 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
     var menu by remember { mutableStateOf(false) }
     var editPinnedUrl by remember { mutableStateOf(false) }
     var pinnedUrlDraft by remember(t.home) { mutableStateOf(t.home.orEmpty()) }
+    var rowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     DisposableEffect(menu) {
         if (menu) ui.holdPeek = true
         onDispose { if (menu) ui.holdPeek = false }
@@ -385,6 +416,32 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                 .background(if (selected) LocalContentColor.current.copy(alpha = .14f) else Color.Transparent)
                 .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true })
+                .onGloballyPositioned { rowBounds = it.boundsInRoot() }
+                .pointerInput(t.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { offset ->
+                            ui.draggedTabId = t.id
+                            ui.dragPosition = rowBounds.topLeft + offset
+                        },
+                        onDrag = { change, amount ->
+                            ui.dragPosition += amount
+                            change.consume()
+                        },
+                        onDragEnd = {
+                            val target = ui.dragPosition
+                            when {
+                                ui.pinDropBounds?.contains(target) == true && t.kind != Kind.PINNED -> {
+                                    store.setKind(t.id, Kind.PINNED)
+                                }
+                                ui.webDropBounds?.contains(target) == true && t.id != store.state.activeTab -> {
+                                    ui.splitTabId = t.id
+                                }
+                            }
+                            ui.draggedTabId = null
+                        },
+                        onDragCancel = { ui.draggedTabId = null },
+                    )
+                }
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
