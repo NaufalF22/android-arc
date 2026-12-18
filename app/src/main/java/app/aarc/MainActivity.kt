@@ -53,6 +53,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = Store(File(filesDir, "state.json")).also { it.sweep(); it.failStaleDownloads() }
         pool = WebPool(this, store)
+        pool.onPageContextMenu = { tabId ->
+            ui.webContextMenu = WebContextMenu(tabId, null, null, null, null, null)
+        }
         pool.onContextMenu = { tabId, element ->
             ui.webContextMenu = WebContextMenu(
                 tabId = tabId,
