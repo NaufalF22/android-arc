@@ -17,6 +17,8 @@ class UiState {
     var newSpace by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var libraryOpen by mutableStateOf(false)
+    var splitPicker by mutableStateOf(false)
+    var splitTabId by mutableStateOf<String?>(null)
     var sidebarWidth by mutableStateOf(272f) // dp; saved in AppState when a drag ends
     var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing
     var hint by mutableStateOf(0)         // -1 / +1: arrow flashed after a swipe went back / forward
