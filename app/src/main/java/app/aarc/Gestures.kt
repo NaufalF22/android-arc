@@ -7,10 +7,10 @@ import android.view.ViewConfiguration
 import kotlin.math.abs
 
 /**
- * Two-finger swipe for back (fingers move right) and forward (fingers move left).
- *  - Touchpad: a two-finger sideways scroll. Android reports it as scroll events (ACTION_SCROLL) or, on Android 14+,
- *    as touchpad gesture events. Natural scrolling is assumed; Settings > Gestures can reverse the direction.
- *  - Touch screen: two fingers moving sideways together. Fingers moving apart or together (a pinch) are left to the page.
+ * Back/forward gestures:
+ *  - Touchpad: two-finger horizontal swipe.
+ *  - Touchscreen: one-finger swipe inward from either screen edge.
+ * Settings > Gestures can reverse touchpad scrolling direction.
  */
 class SwipeNav(
     ctx: Context,
@@ -68,38 +68,47 @@ class SwipeNav(
     }
 
     // ---------------- touch screen ----------------
+    // Edge-only gestures avoid interfering with normal page scrolling and carousels.
     private var tracking = false
-    private var touchFired = false
     private var startX = 0f
     private var startY = 0f
-    private var startDist = 0f
+    private var fromLeftEdge = false
+    private val edgeWidth get() = 32f * density
+    private val screenWidth get() = ctx.resources.displayMetrics.widthPixels.toFloat()
 
-    private fun cx(e: MotionEvent) = (e.getX(0) + e.getX(1)) / 2f
-    private fun cy(e: MotionEvent) = (e.getY(0) + e.getY(1)) / 2f
-    private fun dist(e: MotionEvent) = Math.hypot((e.getX(0) - e.getX(1)).toDouble(), (e.getY(0) - e.getY(1)).toDouble()).toFloat()
-
-    /** Returns true on the event that completes a two-finger swipe (the caller then cancels the page's touch). */
+    /**
+     * One-finger edge swipe: left edge -> back, right edge -> forward.
+     * The caller cancels the page's touch stream when this returns true.
+     */
     fun onTouch(ev: MotionEvent): Boolean {
-        if (!settings().swipeNav) { tracking = false; return false }
+        if (!settings().swipeNav) {
+            tracking = false
+            return false
+        }
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { tracking = false; touchFired = false }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                tracking = ev.pointerCount == 2 && !touchFired
-                if (tracking) { startX = cx(ev); startY = cy(ev); startDist = dist(ev) }
+            MotionEvent.ACTION_DOWN -> {
+                fromLeftEdge = ev.x <= edgeWidth
+                tracking = ev.pointerCount == 1 &&
+                    (fromLeftEdge || ev.x >= screenWidth - edgeWidth)
+                startX = ev.x
+                startY = ev.y
             }
-            MotionEvent.ACTION_MOVE -> if (tracking && ev.pointerCount == 2) {
-                val dx = cx(ev) - startX
-                val dy = cy(ev) - startY
-                if (abs(dist(ev) - startDist) > 48 * density) {
-                    tracking = false // fingers moving apart or together: that's a zoom, not a swipe
-                } else if (abs(dx) >= threshold() && abs(dx) >= 2f * abs(dy)) {
+            MotionEvent.ACTION_MOVE -> if (tracking && ev.pointerCount == 1) {
+                val dx = ev.x - startX
+                val dy = ev.y - startY
+                if (abs(dx) >= threshold() && abs(dx) >= 1.6f * abs(dy)) {
+                    val inward = if (fromLeftEdge) dx > 0 else dx < 0
                     tracking = false
-                    touchFired = true
-                    navigate(if (dx > 0) -1 else 1)
-                    return true
+                    if (inward) {
+                        navigate(if (fromLeftEdge) -1 else 1)
+                        return true
+                    }
                 }
             }
-            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tracking = false
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> tracking = false
         }
         return false
     }
