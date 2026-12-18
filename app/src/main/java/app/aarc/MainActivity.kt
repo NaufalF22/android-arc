@@ -13,7 +13,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import java.io.File
 
+data class WebContextMenu(
+    val tabId: String,
+    val linkUri: String?,
+    val imageUri: String?,
+    val linkText: String?,
+    val altText: String?,
+    val title: String?,
+)
+
 class UiState {
+    var webContextMenu by mutableStateOf<WebContextMenu?>(null)
+    var findOpen by mutableStateOf(false)
     var bar by mutableStateOf<String?>(null) // command bar text; null = closed
     var sidebar by mutableStateOf(true)
     var newSpace by mutableStateOf(false)
@@ -42,6 +53,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = Store(File(filesDir, "state.json")).also { it.sweep(); it.failStaleDownloads() }
         pool = WebPool(this, store)
+        pool.onContextMenu = { tabId, element ->
+            ui.webContextMenu = WebContextMenu(
+                tabId = tabId,
+                linkUri = element.linkUri,
+                imageUri = element.srcUri.takeIf { element.type == org.mozilla.geckoview.GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE },
+                linkText = element.linkText,
+                altText = element.altText,
+                title = element.title,
+            )
+        }
         swipe = SwipeNav(
             this,
             { store.state.settings },
@@ -115,6 +136,7 @@ class MainActivity : ComponentActivity() {
                     t?.let { store.setKind(it.id, if (it.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED) }
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_S -> ui.sidebar = !ui.sidebar
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_R -> pool.reload()
+                e.isCtrlPressed && k == KeyEvent.KEYCODE_F -> ui.findOpen = true
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_COMMA -> ui.settingsOpen = true
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_H -> ui.libraryOpen = true
                 e.isAltPressed && k in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->
