@@ -610,8 +610,8 @@ private fun WebPageContextDialog(
         if (!value.isNullOrBlank()) copyLink(ctx, value)
         close()
     }
-    val linkUri = linkUri.orEmpty()
-    val imageUri = imageUri.orEmpty()
+    val linkUri = context.linkUri.orEmpty()
+    val imageUri = context.imageUri.orEmpty()
     AlertDialog(
         onDismissRequest = { close() },
         title = { Text(context.title?.takeIf { it.isNotBlank() }
