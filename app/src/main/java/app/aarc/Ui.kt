@@ -620,6 +620,16 @@ private fun WebPageContextDialog(
             ?: "Page options") },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                val pageUrl = store.tabUrl(context.tabId)
+                if (!pageUrl.isNullOrBlank()) {
+                    TextButton(onClick = { copy(pageUrl) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Copy page link")
+                    }
+                    TextButton(onClick = {
+                        store.openTab("view-source:$pageUrl")
+                        close()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("View page source") }
+                }
                 if (!context.linkUri.isNullOrBlank()) {
                     TextButton(onClick = {
                         pool.loadInTab(context.tabId, context.linkUri)
@@ -708,7 +718,14 @@ private fun FindOnPageDialog(store: Store, pool: WebPool, ui: UiState) {
 private fun WebPane(store: Store, pool: WebPool, space: Space, tab: Tab?, modifier: Modifier) {
     if (tab != null && tab.url != START_URL) {
         AndroidView(
-            factory = { GeckoView(it) },
+            factory = {
+                GeckoView(it).apply {
+                    setOnContextClickListener {
+                        pool.showPageContext(tab.id)
+                        true
+                    }
+                }
+            },
             modifier = modifier,
             update = { pool.show(tab, space.profile, it) },
             onRelease = { gv -> pool.detach(gv) },
