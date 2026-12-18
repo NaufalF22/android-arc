@@ -25,8 +25,8 @@ class WebPool(private val ctx: Context, private val store: Store) {
     private val canBack = HashMap<String, Boolean>()
     private val canFwd = HashMap<String, Boolean>()
 
-    /** The GeckoView currently on screen (set by the Compose host). */
-    var host: GeckoView? = null
+    /** GeckoViews currently hosting sessions (one per visible split pane). */
+    private val hosts = HashMap<String, GeckoView>()
 
     /** WebExtension management and the permission prompt (see ExtensionManager). */
     val extensions = ExtensionManager(rt)
@@ -50,13 +50,19 @@ class WebPool(private val ctx: Context, private val store: Store) {
     }
 
     /** Shows [tab] in the on-screen GeckoView, creating its session on first use. */
-    fun show(tab: Tab, profile: String) {
-        val gv = host ?: return
+    fun show(tab: Tab, profile: String, gv: GeckoView) {
         val s = session(tab, profile)
         if (gv.session !== s) {
             if (gv.session != null) gv.releaseSession()
             gv.setSession(s)
         }
+        hosts[tab.id] = gv
+    }
+
+    /** Remove a view from the host map when Compose disposes a pane. */
+    fun detach(gv: GeckoView) {
+        hosts.entries.removeAll { it.value === gv }
+        if (gv.session != null) gv.releaseSession()
     }
 
     private fun wire(id: String, profile: String, s: GeckoSession) {
@@ -132,7 +138,7 @@ class WebPool(private val ctx: Context, private val store: Store) {
 
     fun drop(id: String) {
         val s = sessions.remove(id) ?: return
-        host?.takeIf { it.session === s }?.releaseSession()
+        hosts.remove(id)?.takeIf { it.session === s }?.releaseSession()
         s.close()
         canBack.remove(id)
         canFwd.remove(id)
