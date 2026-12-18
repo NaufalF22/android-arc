@@ -21,6 +21,7 @@ class UiState {
     var libraryOpen by mutableStateOf(false)
     var splitPicker by mutableStateOf(false)
     var splitTabId by mutableStateOf<String?>(null)
+    var splitRatio by mutableStateOf(0.5f)
     var draggedTabId by mutableStateOf<String?>(null)
     var dragPosition by mutableStateOf(Offset.Zero)
     var pinDropBounds by mutableStateOf<Rect?>(null)
@@ -67,6 +68,12 @@ class MainActivity : ComponentActivity() {
         store.state.settings.let { if (it.autoCheckUpdates) Updater.check(applicationContext, it.updateChannel, quiet = true) }
         handle(intent)
         setContent { AarcApp(store, pool, ui) }
+    }
+
+    @Deprecated("Deprecated in Android, kept for GeckoView's prompt callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        pool.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onNewIntent(intent: Intent) {
