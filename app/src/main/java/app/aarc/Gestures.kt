@@ -16,6 +16,8 @@ class SwipeNav(
     ctx: Context,
     private val settings: () -> AppSettings,
     private val navigate: (Int) -> Unit, // -1 = back, +1 = forward
+    private val inSidebar: (Float) -> Boolean,
+    private val changeSpace: (Int) -> Unit, // -1 = previous Space, +1 = next Space
 ) {
     private val density = ctx.resources.displayMetrics.density
     private val vc = ViewConfiguration.get(ctx)
@@ -44,11 +46,28 @@ class SwipeNav(
     fun onTouchpadGesture(ev: MotionEvent): Boolean {
         if (!settings().swipeNav || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         if (ev.classification != MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE) return false
-        return accumulate(
-            ev.eventTime,
-            ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE),
-            ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE),
-        )
+        val dx = ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE)
+        val dy = ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE)
+        if (inSidebar(ev.x) && abs(dy) > abs(dx)) return accumulateSpace(ev.eventTime, dy)
+        return accumulate(ev.eventTime, dx, dy)
+    }
+
+    private var spaceY = 0f
+    private var spaceLastTime = 0L
+    private var spaceFired = false
+
+    private fun accumulateSpace(time: Long, dy: Float): Boolean {
+        if (time - spaceLastTime > 350) { spaceY = 0f; spaceFired = false }
+        spaceLastTime = time
+        if (spaceFired) return true
+        spaceY += dy
+        if (abs(spaceY) >= threshold()) {
+            spaceFired = true
+            // Android reports touchpad scroll opposite to finger travel: positive Y is a finger swipe up.
+            changeSpace(if (spaceY > 0f) 1 else -1)
+            return true
+        }
+        return false
     }
 
     private fun accumulate(time: Long, dx: Float, dy: Float): Boolean {
