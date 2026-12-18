@@ -52,6 +52,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -119,18 +123,35 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                     .onGloballyPositioned { ui.webDropBounds = it.boundsInRoot() }
             ) {
                 if (splitTab != null && tab != null) {
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
-                            SplitPaneHeader(tab, selected = true) { }
+                    Row(Modifier.fillMaxSize()) {
+                        Column(Modifier.weight(ui.splitRatio.coerceIn(.25f, .75f)).fillMaxHeight()) {
+                            SplitPaneHeader(tab, selected = true, onClick = { }, onExit = { ui.splitTabId = null })
                             WebPane(store, pool, space, tab, Modifier.weight(1f).fillMaxWidth())
                         }
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
-                            SplitPaneHeader(splitTab, selected = false) {
+                        Box(
+                            Modifier.fillMaxHeight().width(12.dp)
+                                .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
+                                .draggable(
+                                    orientation = Orientation.Horizontal,
+                                    state = rememberDraggableState { px ->
+                                        val width = (ctx.resources.displayMetrics.widthPixels /
+                                            ctx.resources.displayMetrics.density).coerceAtLeast(1f)
+                                        ui.splitRatio = (ui.splitRatio + px / width).coerceIn(.25f, .75f)
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier.width(2.dp).fillMaxHeight(.92f)
+                                    .background(MaterialTheme.colorScheme.outlineVariant)
+                            )
+                        }
+                        Column(Modifier.weight(1f - ui.splitRatio.coerceIn(.25f, .75f)).fillMaxHeight()) {
+                            SplitPaneHeader(splitTab, selected = false, onClick = {
                                 val previous = store.state.activeTab
                                 ui.splitTabId = previous
                                 store.selectTab(splitTab.id)
-                            }
+                            }, onExit = { ui.splitTabId = null })
                             WebPane(store, pool, space, splitTab, Modifier.weight(1f).fillMaxWidth())
                         }
                     }
@@ -167,7 +188,6 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
         }
         ui.bar?.let { CommandBar(store, pool, ui, it) }
         if (ui.newSpace) NewSpaceDialog(store, ui)
-        if (ui.splitPicker) SplitTabDialog(store, ui, space, tab)
         if (ui.settingsOpen) SettingsSheet(store, pool, ui)
         if (ui.libraryOpen) LibrarySheet(store, ui)
         ExtensionPromptDialog(pool.extensions)
@@ -229,7 +249,6 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             Nav(R.drawable.ic_arrow_forward) { if (pool.canGoForward()) pool.forward() }
             Nav(R.drawable.ic_refresh) { pool.reload() }
             Nav(R.drawable.ic_settings) { ui.settingsOpen = true }
-            Nav(R.drawable.ic_multitask) { ui.splitPicker = true }
             Spacer(Modifier.weight(1f))
             Nav(if (ui.sidebar) R.drawable.ic_left_panel_close else R.drawable.ic_view_sidebar) { ui.sidebar = !ui.sidebar }
         }
@@ -416,6 +435,17 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                 .background(if (selected) LocalContentColor.current.copy(alpha = .14f) else Color.Transparent)
                 .pointerInput(t.id) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                menu = true
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
+                .pointerInput(t.id) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { offset ->
                             ui.draggedTabId = t.id
@@ -482,6 +512,14 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 })
             }
             DropdownMenuItem(
+                text = { Text("Open in split view") },
+                enabled = t.id != store.state.activeTab,
+                onClick = {
+                    ui.splitTabId = t.id
+                    menu = false
+                },
+            )
+            DropdownMenuItem(
                 text = { Text(if (t.kind == Kind.PINNED) "Unpin" else "Pin") },
                 onClick = { store.setKind(t.id, if (t.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED); menu = false },
             )
@@ -534,17 +572,29 @@ private fun WebPane(store: Store, pool: WebPool, space: Space, tab: Tab?, modifi
 }
 
 @Composable
-private fun SplitPaneHeader(tab: Tab, selected: Boolean, onClick: () -> Unit) {
+private fun SplitPaneHeader(
+    tab: Tab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onExit: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().height(34.dp).background(
+        Modifier.fillMaxWidth().height(36.dp).background(
             if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-        ).clickable(onClick = onClick).padding(horizontal = 10.dp),
+        ).padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SiteIcon(tab.url, 16.dp, host(tab.url).take(1).uppercase())
-        Spacer(Modifier.width(7.dp))
-        Text(tab.title.ifBlank { host(tab.url) }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelMedium)
+        Row(Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically) {
+            SiteIcon(tab.url, 16.dp, host(tab.url).take(1).uppercase())
+            Spacer(Modifier.width(7.dp))
+            Text(tab.title.ifBlank { host(tab.url) }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelMedium)
+        }
+        Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onExit),
+            contentAlignment = Alignment.Center) {
+            Sym(R.drawable.ic_close, size = 16.dp)
+        }
     }
 }
 
