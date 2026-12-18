@@ -359,6 +359,10 @@ private fun Nav(icon: Int, onClick: () -> Unit) =
 @Composable
 private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: Boolean) {
     var menu by remember { mutableStateOf(false) }
+    var editPinnedUrl by remember { mutableStateOf(false) }
+    var pinnedUrlDraft by remember(t.home) { mutableStateOf(t.home.orEmpty()) }
+    var rename by remember { mutableStateOf(false) }
+    var titleDraft by remember(t.title) { mutableStateOf(t.title) }
     DisposableEffect(menu) {
         if (menu) ui.holdPeek = true
         onDispose { if (menu) ui.holdPeek = false }
@@ -371,14 +375,46 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SiteIcon(t.url, 16.dp, if (t.url == START_URL) "🏠" else host(t.url).take(1).uppercase())
+            Box(
+                Modifier.clip(CircleShape).clickable {
+                    if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) {
+                        store.resetPinned(t.id)
+                        pool.drop(t.id)
+                    } else {
+                        store.selectTab(t.id)
+                    }
+                },
+            ) {
+                SiteIcon(if (t.kind == Kind.PINNED) t.home ?: t.url else t.url, 16.dp,
+                    if (t.url == START_URL) "🏠" else host(if (t.kind == Kind.PINNED) t.home ?: t.url else t.url).take(1).uppercase())
+            }
             Spacer(Modifier.width(8.dp))
-            // Arc-style "/" marker when a pinned tab has navigated away from its pinned URL
             if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) Text("/ ")
             Text(t.title.ifBlank { host(t.url) }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.padding(start = 4.dp).clip(CircleShape).clickable { pool.close(t.id) }.padding(4.dp)) { Sym(R.drawable.ic_close, size = 14.dp) }
+            Box(Modifier.padding(start = 4.dp).clip(CircleShape).clickable { pool.close(t.id) }.padding(4.dp)) {
+                Sym(R.drawable.ic_close, size = 14.dp)
+            }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) {
+                DropdownMenuItem(text = { Text("Reset to pinned page") }, onClick = {
+                    store.resetPinned(t.id)
+                    pool.drop(t.id)
+                    menu = false
+                })
+            }
+            if (t.kind == Kind.PINNED) {
+                DropdownMenuItem(text = { Text("Edit pinned URL") }, onClick = {
+                    pinnedUrlDraft = t.home ?: t.url
+                    editPinnedUrl = true
+                    menu = false
+                })
+            }
+            DropdownMenuItem(text = { Text("Rename") }, onClick = {
+                titleDraft = t.title
+                rename = true
+                menu = false
+            })
             DropdownMenuItem(
                 text = { Text(if (t.kind == Kind.PINNED) "Unpin" else "Pin") },
                 onClick = { store.setKind(t.id, if (t.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED); menu = false },
@@ -389,6 +425,44 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             )
             DropdownMenuItem(text = { Text("Close") }, onClick = { pool.close(t.id); menu = false })
         }
+    }
+    if (editPinnedUrl) {
+        AlertDialog(
+            onDismissRequest = { editPinnedUrl = false },
+            title = { Text("Edit pinned URL") },
+            text = {
+                OutlinedTextField(
+                    value = pinnedUrlDraft,
+                    onValueChange = { pinnedUrlDraft = it },
+                    singleLine = true,
+                    label = { Text("URL") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val url = normalize(pinnedUrlDraft)
+                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                        store.setPinnedUrl(t.id, url)
+                        pool.drop(t.id)
+                        editPinnedUrl = false
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editPinnedUrl = false }) { Text("Cancel") } },
+        )
+    }
+    if (rename) {
+        AlertDialog(
+            onDismissRequest = { rename = false },
+            title = { Text("Rename tab") },
+            text = {
+                OutlinedTextField(value = titleDraft, onValueChange = { titleDraft = it }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(onClick = { store.renameTab(t.id, titleDraft.trim()); rename = false }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { rename = false }) { Text("Cancel") } },
+        )
     }
 }
 
