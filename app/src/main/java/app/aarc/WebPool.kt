@@ -56,6 +56,7 @@ class WebPool(private val ctx: Context, private val store: Store) {
             if (gv.session != null) gv.releaseSession()
             gv.setSession(s)
         }
+        hosts.entries.removeAll { it.value === gv }
         hosts[tab.id] = gv
     }
 
