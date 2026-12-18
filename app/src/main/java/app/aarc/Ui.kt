@@ -676,7 +676,7 @@ private fun WebPageContextDialog(
 @Composable
 private fun FindOnPageDialog(store: Store, pool: WebPool, ui: UiState) {
     var query by remember { mutableStateOf("") }
-    val tabId = store.state.activeTab
+    val tabId = store.state.activeTab ?: return
     AlertDialog(
         onDismissRequest = {
             pool.clearFindInTab(tabId)
