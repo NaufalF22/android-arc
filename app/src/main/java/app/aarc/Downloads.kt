@@ -3,6 +3,7 @@ package app.aarc
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.app.DownloadManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -32,6 +33,27 @@ object Downloads {
     private val main = Handler(Looper.getMainLooper())
 
     fun cancel(id: String) { cancelled.add(id) }
+
+    /** Download a URL directly to the public Downloads folder (used by page context menus). */
+    fun startUrl(ctx: Context, url: String) {
+        try {
+            val uri = Uri.parse(url)
+            require(uri.scheme == "http" || uri.scheme == "https")
+            val name = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: "download"
+            val request = DownloadManager.Request(uri)
+                .setTitle(name)
+                .setDescription("Downloading from web page")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(true)
+            val manager = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            manager.enqueue(request)
+            toast(ctx, "Downloading $name")
+        } catch (_: Exception) {
+            toast(ctx, "Couldn't start this download")
+        }
+    }
 
     fun start(ctx: Context, store: Store, response: WebResponse) {
         val body = response.body
