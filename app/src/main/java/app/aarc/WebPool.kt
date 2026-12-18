@@ -31,6 +31,7 @@ class WebPool(private val ctx: Context, private val store: Store) {
     private val hosts = HashMap<String, GeckoView>()
 
     var onContextMenu: ((String, GeckoSession.ContentDelegate.ContextElement) -> Unit)? = null
+    var onPageContextMenu: ((String) -> Unit)? = null
 
     private var pendingFilePrompt: GeckoSession.PromptDelegate.FilePrompt? = null
     private var pendingFileResult: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? = null
@@ -210,6 +211,10 @@ class WebPool(private val ctx: Context, private val store: Store) {
 
     fun loadInTab(id: String, url: String) {
         sessions[id]?.loadUri(url)
+    }
+
+    fun showPageContext(id: String) {
+        onPageContextMenu?.invoke(id)
     }
 
     fun findInTab(id: String, query: String, forward: Boolean = true) {
