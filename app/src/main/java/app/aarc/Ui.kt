@@ -190,6 +190,8 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
         if (ui.newSpace) NewSpaceDialog(store, ui)
         if (ui.settingsOpen) SettingsSheet(store, pool, ui)
         if (ui.libraryOpen) LibrarySheet(store, ui)
+        ui.webContextMenu?.let { WebPageContextDialog(store, pool, ui, it) }
+        if (ui.findOpen) FindOnPageDialog(store, pool, ui)
         ExtensionPromptDialog(pool.extensions)
         BackHandler(enabled = tab != null) {
             if (pool.canGoBack()) pool.back() else activity.moveTaskToBack(true)
@@ -277,9 +279,11 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             }
         }
 
-        val pinned = space.tabs.filter { it.kind == Kind.PINNED }
-        val favs = space.tabs.filter { it.kind == Kind.FAV }
-        val today = space.tabs.filter { it.kind == Kind.TODAY }
+        val splitPeer = space.tabs.firstOrNull { it.id == ui.splitTabId && it.id != active?.id }
+        val splitMembers = setOfNotNull(active?.id.takeIf { splitPeer != null }, splitPeer?.id)
+        val pinned = space.tabs.filter { it.kind == Kind.PINNED && it.id !in splitMembers }
+        val favs = space.tabs.filter { it.kind == Kind.FAV && it.id !in splitMembers }
+        val today = space.tabs.filter { it.kind == Kind.TODAY && it.id !in splitMembers }
         val line = LocalContentColor.current.copy(alpha = .15f)
 
         // Pinned tabs sit directly below the address bar and accept dragged tabs.
@@ -315,6 +319,10 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                     ) { SiteIcon(t.home ?: t.url, 20.dp, host(t.home ?: t.url).take(1).uppercase()) }
                 }
             }
+        }
+
+        if (splitPeer != null && active != null) {
+            SplitGroupItem(active, splitPeer) { ui.splitTabId = null }
         }
 
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = line)
@@ -555,6 +563,145 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             dismissButton = { TextButton(onClick = { editPinnedUrl = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun SplitGroupItem(first: Tab, second: Tab, onUngroup: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .48f))
+                .combinedClickable(onClick = { }, onLongClick = { menu = true })
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row {
+                SiteIcon(first.url, 18.dp, host(first.url).take(1).uppercase())
+                Spacer(Modifier.width(3.dp))
+                SiteIcon(second.url, 18.dp, host(second.url).take(1).uppercase())
+            }
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Split view", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    first.title.ifBlank { host(first.url) } + " · " + second.title.ifBlank { host(second.url) },
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Sym(R.drawable.ic_multitask, size = 17.dp)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Ungroup split") }, onClick = { onUngroup(); menu = false })
+        }
+    }
+}
+
+@Composable
+private fun WebPageContextDialog(
+    store: Store,
+    pool: WebPool,
+    ui: UiState,
+    context: WebContextMenu,
+) {
+    val ctx = LocalContext.current
+    fun close() { ui.webContextMenu = null }
+    fun copy(value: String?) {
+        if (!value.isNullOrBlank()) copyLink(ctx, value)
+        close()
+    }
+    AlertDialog(
+        onDismissRequest = { close() },
+        title = { Text(context.title?.takeIf { it.isNotBlank() }
+            ?: context.linkText?.takeIf { it.isNotBlank() }
+            ?: context.altText?.takeIf { it.isNotBlank() }
+            ?: "Page options") },
+        text = {
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                if (!context.linkUri.isNullOrBlank()) {
+                    TextButton(onClick = {
+                        pool.loadInTab(context.tabId, context.linkUri)
+                        close()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Open link") }
+                    TextButton(onClick = {
+                        store.openTab(context.linkUri)
+                        close()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Open link in new tab") }
+                    TextButton(onClick = { copy(context.linkUri) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Copy link")
+                    }
+                    TextButton(onClick = {
+                        Downloads.startUrl(ctx, context.linkUri)
+                        close()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Download link") }
+                }
+                if (!context.imageUri.isNullOrBlank()) {
+                    TextButton(onClick = {
+                        pool.loadInTab(context.tabId, context.imageUri)
+                        close()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Open image") }
+                    TextButton(onClick = {
+                        Downloads.startUrl(ctx, context.imageUri)
+                        close()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Download image") }
+                    TextButton(onClick = { copy(context.imageUri) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Copy image address")
+                    }
+                }
+                TextButton(onClick = { ui.findOpen = true; close() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Find on this site")
+                }
+                TextButton(onClick = {
+                    Toast.makeText(ctx, "DOM Inspector is not exposed by GeckoView.", Toast.LENGTH_LONG).show()
+                    close()
+                }, modifier = Modifier.fillMaxWidth()) { Text("Inspect element (unavailable)") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { close() }) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun FindOnPageDialog(store: Store, pool: WebPool, ui: UiState) {
+    var query by remember { mutableStateOf("") }
+    val tabId = store.state.activeTab
+    AlertDialog(
+        onDismissRequest = {
+            pool.clearFindInTab(tabId)
+            ui.findOpen = false
+        },
+        title = { Text("Find on this site") },
+        text = {
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    if (it.isNotEmpty()) pool.findInTab(tabId, it)
+                    else pool.clearFindInTab(tabId)
+                },
+                singleLine = true,
+                label = { Text("Find in page") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { pool.findInTab(tabId, query) }),
+            )
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = { pool.findInTab(tabId, query, false) }, enabled = query.isNotEmpty()) {
+                    Text("Previous")
+                }
+                TextButton(onClick = { pool.findInTab(tabId, query, true) }, enabled = query.isNotEmpty()) {
+                    Text("Next")
+                }
+                TextButton(onClick = {
+                    pool.clearFindInTab(tabId)
+                    ui.findOpen = false
+                }) { Text("Done") }
+            }
+        },
+    )
 }
 
 @Composable
