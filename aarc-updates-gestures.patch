@@ -1,0 +1,814 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index fb7dd5d..7620c54 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -1,25 +1,88 @@
+ name: Build APK
+ 
++# Every push and pull request is built. A release is published when:
++#   - you push a tag like v0.2.0 (stable) or v0.2.0-beta.1 (beta, marked pre-release),
++#   - you publish a release in the GitHub UI (the APK is attached to it),
++#   - you push to main (rolling "nightly" pre-release), or
++#   - you run the workflow by hand and pick a channel.
+ on:
+   push:
+     branches: [main]
+     tags: ['v*']
+   pull_request:
++  release:
++    types: [published]
+   workflow_dispatch:
+-
++    inputs:
++      channel:
++        description: Where to publish this build
++        type: choice
++        options: [none, nightly, beta, stable]
++        default: none
++      tag:
++        description: "Tag for beta/stable, e.g. v0.2.0 (not used for nightly)"
++        type: string
++        required: false
++
++env:
++  BASE_VERSION: "0.1.0" # version name used for nightly and dev builds
++
++# Queue runs per ref instead of cancelling them, so a publish step is never cut off halfway.
+ concurrency:
+   group: build-${{ github.ref }}
+-  cancel-in-progress: true
++  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+ 
+ jobs:
+   build:
+     runs-on: ubuntu-latest
+     permissions:
+-      contents: read
++      contents: write # needed to create releases and upload the APK
+ 
+     steps:
+       - uses: actions/checkout@v7
+ 
++      - name: Work out channel and version
++        id: meta
++        env:
++          EVENT: ${{ github.event_name }}
++          REL_TAG: ${{ github.event.release.tag_name }}
++          INPUT_CHANNEL: ${{ inputs.channel }}
++          INPUT_TAG: ${{ inputs.tag }}
++        shell: bash
++        run: |
++          set -euo pipefail
++          CHANNEL=none
++          TAG=""
++          if [ "$EVENT" = release ]; then TAG="$REL_TAG"
++          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then TAG="$GITHUB_REF_NAME"
++          fi
++          if [ -n "$TAG" ]; then
++            if [[ "$TAG" == *-* ]]; then CHANNEL=beta; else CHANNEL=stable; fi
++          elif [ "$EVENT" = workflow_dispatch ]; then
++            CHANNEL="${INPUT_CHANNEL:-none}"
++            TAG="${INPUT_TAG:-}"
++            if [[ "$CHANNEL" =~ ^(beta|stable)$ && -z "$TAG" ]]; then
++              echo "::error::Enter a tag such as v0.2.0 when publishing to beta or stable."
++              exit 1
++            fi
++          elif [ "$EVENT" = push ]; then
++            CHANNEL=nightly
++          fi
++          case "$CHANNEL" in
++            stable|beta) VERSION="${TAG#v}" ;;
++            nightly)     VERSION="$BASE_VERSION-nightly"; TAG=nightly ;;
++            *)           VERSION="$BASE_VERSION-dev" ;;
++          esac
++          CODE="$GITHUB_RUN_NUMBER" # always increases, so a newer build can update an older one
++          {
++            echo "channel=$CHANNEL"
++            echo "tag=$TAG"
++            echo "version=$VERSION"
++            echo "code=$CODE"
++            echo "apk=aarc-$VERSION-$CODE.apk"
++          } >> "$GITHUB_OUTPUT"
++          echo "Channel: $CHANNEL, version: $VERSION ($CODE)"
++
+       - uses: actions/setup-java@v6
+         with:
+           distribution: temurin
+@@ -89,18 +152,59 @@ jobs:
+           echo "Release keystore configured."
+ 
+       - name: Build release APK
++        env:
++          APP_VERSION_NAME: ${{ steps.meta.outputs.version }}
++          APP_VERSION_CODE: ${{ steps.meta.outputs.code }}
+         run: gradle :app:assembleRelease --stacktrace
+ 
+       - name: Name the APK
+         shell: bash
++        env:
++          APK_NAME: ${{ steps.meta.outputs.apk }}
+         run: |
+           set -euo pipefail
+           APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+           test -n "$APK"
+-          cp "$APK" "aarc-android-release-${GITHUB_SHA::7}.apk"
++          cp "$APK" "$APK_NAME"
+ 
+       - uses: actions/upload-artifact@v4
+         with:
+-          name: aarc-android-release
+-          path: aarc-android-release-*.apk
++          name: aarc-android
++          path: aarc-*.apk
+           if-no-files-found: error
++
++      - name: Publish release
++        if: steps.meta.outputs.channel != 'none'
++        env:
++          GH_TOKEN: ${{ github.token }}
++          CHANNEL: ${{ steps.meta.outputs.channel }}
++          TAG: ${{ steps.meta.outputs.tag }}
++          VERSION: ${{ steps.meta.outputs.version }}
++          CODE: ${{ steps.meta.outputs.code }}
++          APK: ${{ steps.meta.outputs.apk }}
++        shell: bash
++        run: |
++          set -euo pipefail
++          case "$CHANNEL" in
++            nightly)
++              # One rolling release: remove the previous one (and its tag), then publish the new build.
++              gh release delete nightly --cleanup-tag --yes || true
++              gh release create nightly "$APK" --target "$GITHUB_SHA" --prerelease \
++                --title "Nightly $VERSION ($CODE)" \
++                --notes "Automated build of $GITHUB_SHA. Nightly builds can be unstable."
++              ;;
++            beta|stable)
++              FLAGS=()
++              [ "$CHANNEL" = beta ] && FLAGS+=(--prerelease)
++              if gh release view "$TAG" >/dev/null 2>&1; then
++                # The release already exists (made in the UI, or a re-run): replace any older APK on it.
++                for a in $(gh release view "$TAG" --json assets --jq '.assets[].name | select(test("^aarc-.*\\.apk$"))'); do
++                  gh release delete-asset "$TAG" "$a" --yes
++                done
++                gh release upload "$TAG" "$APK" --clobber
++              else
++                gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
++                  --title "AARC $VERSION" --generate-notes "${FLAGS[@]}"
++              fi
++              ;;
++          esac
+diff --git a/.gitignore b/.gitignore
+index 121fadd..684580e 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -3,3 +3,6 @@ build/
+ local.properties
+ .idea/
+ *.iml
++*.jks
++*.keystore
++*.p12
+diff --git a/README.md b/README.md
+index 2a82d7d..b1206d5 100644
+--- a/README.md
++++ b/README.md
+@@ -32,3 +32,34 @@ Arc import (`StorableSidebar.json`), archive/history UI, split view, Peek, ad bl
+ ## Notes
+ - Each Space's profile is a Gecko context id: separate cookies, storage and cache.
+ - Not compiled or tested yet; fix any build errors from Android Studio and send them back.
++
++## Releasing and updates
++
++The GitHub Action (`.github/workflows/build.yml`) builds a signed release APK named `aarc-<version>-<build number>.apk` and publishes it:
++
++| You do | Channel | Result |
++|---|---|---|
++| push to `main` | nightly | rolling pre-release tagged `nightly` |
++| push a tag like `v0.2.0-beta.1` | beta | pre-release |
++| push a tag like `v0.2.0`, or publish a release in the GitHub UI | stable | release |
++| run the workflow by hand (Actions > Build APK > Run workflow) | your choice | needs a tag for beta/stable |
++
++The app (Settings > About > Updates) follows one of these channels and installs newer builds by comparing the build number.
++It reads `UPDATE_REPO` in `Updater.kt`, so keep that pointing at your repository (it must be public).
++
++### One-time signing setup
++Android only installs an update over an app signed with the same key, so create a key once and keep it (never commit it):
++
++```
++keytool -genkeypair -v -keystore aarc-release.jks -alias aarc -keyalg RSA -keysize 4096 -validity 36500
++base64 -w0 aarc-release.jks | gh secret set SIGNING_KEYSTORE_BASE64
++gh secret set SIGNING_KEYSTORE_PASSWORD
++gh secret set SIGNING_KEY_ALIAS --body aarc
++gh secret set SIGNING_KEY_PASSWORD
++```
++
++Without the four secrets the workflow still builds, using a temporary key per run, so those APKs can't update over each other.
++If publishing fails with 403, check Settings > Actions > General > Workflow permissions ("Read and write").
++
++## Gestures
++Two-finger swipe on a touchpad or touch screen goes back (right) and forward (left). Settings > General > Gestures: on/off, distance, reverse touchpad direction.
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index a09cee4..37017e6 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -24,8 +24,9 @@ android {
+         applicationId = "app.aarc.android"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 1
+-        versionName = "0.1.0"
++        // CI passes these in (the build number always increases, which is how the in-app updater spots newer builds)
++        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
++        versionName = System.getenv("APP_VERSION_NAME") ?: "0.1.0"
+         // GeckoView ships big native libs per CPU type: keep only the ones a Googlebook/phone uses
+         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+     }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 5ef900e..d34d16d 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -2,12 +2,22 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+     <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" /> <!-- in-app updates -->
+     <application
+         android:allowBackup="false"
+         android:icon="@mipmap/ic_launcher"
+         android:roundIcon="@mipmap/ic_launcher_round"
+         android:label="AARC"
+         android:theme="@android:style/Theme.Material.NoActionBar">
++        <provider
++            android:name="androidx.core.content.FileProvider"
++            android:authorities="${applicationId}.files"
++            android:exported="false"
++            android:grantUriPermissions="true">
++            <meta-data
++                android:name="android.support.FILE_PROVIDER_PATHS"
++                android:resource="@xml/file_paths" />
++        </provider>
+         <activity
+             android:name=".MainActivity"
+             android:exported="true"
+diff --git a/app/src/main/java/app/aarc/Gestures.kt b/app/src/main/java/app/aarc/Gestures.kt
+new file mode 100644
+index 0000000..b05fca5
+--- /dev/null
++++ b/app/src/main/java/app/aarc/Gestures.kt
+@@ -0,0 +1,106 @@
++package app.aarc
++
++import android.content.Context
++import android.os.Build
++import android.view.MotionEvent
++import android.view.ViewConfiguration
++import kotlin.math.abs
++
++/**
++ * Two-finger swipe for back (fingers move right) and forward (fingers move left).
++ *  - Touchpad: a two-finger sideways scroll. Android reports it as scroll events (ACTION_SCROLL) or, on Android 14+,
++ *    as touchpad gesture events. Natural scrolling is assumed; Settings > Gestures can reverse the direction.
++ *  - Touch screen: two fingers moving sideways together. Fingers moving apart or together (a pinch) are left to the page.
++ */
++class SwipeNav(
++    ctx: Context,
++    private val settings: () -> AppSettings,
++    private val navigate: (Int) -> Unit, // -1 = back, +1 = forward
++) {
++    private val density = ctx.resources.displayMetrics.density
++    private val vc = ViewConfiguration.get(ctx)
++    private val hScale = vc.scaledHorizontalScrollFactor // pixels per scroll unit
++    private val vScale = vc.scaledVerticalScrollFactor
++
++    private fun threshold() = settings().swipeDistance.dp * density
++
++    // ---------------- touchpad / wheel ----------------
++    private var sx = 0f
++    private var sy = 0f
++    private var lastTime = 0L
++    private var fired = false
++
++    /** Scroll events. Returns true while the event belongs to a swipe that has already navigated. */
++    fun onGeneric(ev: MotionEvent): Boolean {
++        if (!settings().swipeNav || ev.actionMasked != MotionEvent.ACTION_SCROLL) return false
++        return accumulate(
++            ev.eventTime,
++            ev.getAxisValue(MotionEvent.AXIS_HSCROLL) * hScale,
++            ev.getAxisValue(MotionEvent.AXIS_VSCROLL) * vScale,
++        )
++    }
++
++    /** Touchpad gesture events (Android 14+). Called for every touch event; only two-finger swipes count. */
++    fun onTouchpadGesture(ev: MotionEvent): Boolean {
++        if (!settings().swipeNav || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
++        if (ev.classification != MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE) return false
++        return accumulate(
++            ev.eventTime,
++            ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE),
++            ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE),
++        )
++    }
++
++    private fun accumulate(time: Long, dx: Float, dy: Float): Boolean {
++        if (time - lastTime > 350) { sx = 0f; sy = 0f; fired = false } // a pause starts a new swipe
++        lastTime = time
++        if (fired) return true // swallow the rest of a swipe that already navigated (including inertia)
++        sx += dx
++        sy += dy
++        if (abs(sx) >= threshold() && abs(sx) >= 1.6f * abs(sy)) {
++            fired = true
++            // Natural scrolling: fingers moving right scroll the page left, which Android reports as a negative value.
++            val fingersRight = (sx < 0) != settings().swipeReverse
++            navigate(if (fingersRight) -1 else 1)
++            return true
++        }
++        return false
++    }
++
++    // ---------------- touch screen ----------------
++    private var tracking = false
++    private var touchFired = false
++    private var startX = 0f
++    private var startY = 0f
++    private var startDist = 0f
++
++    private fun cx(e: MotionEvent) = (e.getX(0) + e.getX(1)) / 2f
++    private fun cy(e: MotionEvent) = (e.getY(0) + e.getY(1)) / 2f
++    private fun dist(e: MotionEvent) = Math.hypot((e.getX(0) - e.getX(1)).toDouble(), (e.getY(0) - e.getY(1)).toDouble()).toFloat()
++
++    /** Returns true on the event that completes a two-finger swipe (the caller then cancels the page's touch). */
++    fun onTouch(ev: MotionEvent): Boolean {
++        if (!settings().swipeNav) { tracking = false; return false }
++        when (ev.actionMasked) {
++            MotionEvent.ACTION_DOWN -> { tracking = false; touchFired = false }
++            MotionEvent.ACTION_POINTER_DOWN -> {
++                tracking = ev.pointerCount == 2 && !touchFired
++                if (tracking) { startX = cx(ev); startY = cy(ev); startDist = dist(ev) }
++            }
++            MotionEvent.ACTION_MOVE -> if (tracking && ev.pointerCount == 2) {
++                val dx = cx(ev) - startX
++                val dy = cy(ev) - startY
++                if (abs(dist(ev) - startDist) > 48 * density) {
++                    tracking = false // fingers moving apart or together: that's a zoom, not a swipe
++                } else if (abs(dx) >= threshold() && abs(dx) >= 2f * abs(dy)) {
++                    tracking = false
++                    touchFired = true
++                    navigate(if (dx > 0) -1 else 1)
++                    return true
++                }
++            }
++            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tracking = false
++        }
++        return false
++    }
++}
+diff --git a/app/src/main/java/app/aarc/MainActivity.kt b/app/src/main/java/app/aarc/MainActivity.kt
+index be186df..c800442 100644
+--- a/app/src/main/java/app/aarc/MainActivity.kt
++++ b/app/src/main/java/app/aarc/MainActivity.kt
+@@ -3,6 +3,7 @@ package app.aarc
+ import android.content.Intent
+ import android.os.Bundle
+ import android.view.KeyEvent
++import android.view.MotionEvent
+ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.setContent
+ import androidx.compose.runtime.getValue
+@@ -18,20 +19,29 @@ class UiState {
+     var libraryOpen by mutableStateOf(false)
+     var sidebarWidth by mutableStateOf(272f) // dp; saved in AppState when a drag ends
+     var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing
++    var hint by mutableStateOf(0)         // -1 / +1: arrow flashed after a swipe went back / forward
++    var hintTick by mutableStateOf(0L)
+ }
+ 
+ class MainActivity : ComponentActivity() {
+     private lateinit var store: Store
+     private lateinit var pool: WebPool
+     private val ui = UiState()
++    private lateinit var swipe: SwipeNav
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         store = Store(File(filesDir, "state.json")).also { it.sweep(); it.failStaleDownloads() }
+         pool = WebPool(this, store)
++        swipe = SwipeNav(this, { store.state.settings }) { dir ->
++            val moved = if (dir < 0) pool.canGoBack().also { if (it) pool.back() }
++            else pool.canGoForward().also { if (it) pool.forward() }
++            if (moved) { ui.hint = dir; ui.hintTick = System.nanoTime() }
++        }
+         ui.sidebarWidth = store.state.sidebarDp
+         ui.sidebar = store.state.sidebarShown
+         Favicons.init(applicationContext)
++        store.state.settings.let { if (it.autoCheckUpdates) Updater.check(applicationContext, it.updateChannel, quiet = true) }
+         handle(intent)
+         setContent { AarcApp(store, pool, ui) }
+     }
+@@ -47,6 +57,21 @@ class MainActivity : ComponentActivity() {
+ 
+     override fun onPause() { super.onPause(); store.save() }
+ 
++    // Two-finger swipes are watched here, before the page sees the touches.
++    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
++        if (swipe.onTouchpadGesture(ev)) return true
++        if (swipe.onTouch(ev)) {
++            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL } // let go of the page
++            super.dispatchTouchEvent(cancel)
++            cancel.recycle()
++            return true
++        }
++        return super.dispatchTouchEvent(ev)
++    }
++
++    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
++        swipe.onGeneric(ev) || super.dispatchGenericMotionEvent(ev)
++
+     // Arc-style shortcuts, caught before the page sees them.
+     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+         if (e.action == KeyEvent.ACTION_DOWN && (e.isCtrlPressed || e.isAltPressed)) {
+diff --git a/app/src/main/java/app/aarc/Settings.kt b/app/src/main/java/app/aarc/Settings.kt
+index 0455918..af282bd 100644
+--- a/app/src/main/java/app/aarc/Settings.kt
++++ b/app/src/main/java/app/aarc/Settings.kt
+@@ -152,7 +152,7 @@ private fun SectionPane(section: Section, store: Store, pool: WebPool, ui: UiSta
+                 Section.SPACES -> Spaces(store, pool)
+                 Section.EXTENSIONS -> ExtensionsPane(pool)
+                 Section.SHORTCUTS -> Shortcuts()
+-                Section.ABOUT -> About()
++                Section.ABOUT -> About(store)
+             }
+         }
+     }
+@@ -196,6 +196,20 @@ private fun General(store: Store, ui: UiState) {
+             store.setSettings { it.copy(reduceMotion = on) }
+         }
+     }
++    Group("Gestures") {
++        ToggleRow("Two-finger swipe for back and forward", "Touchpad or touch screen: swipe right to go back, left to go forward.", st.swipeNav) { on ->
++            store.setSettings { it.copy(swipeNav = on) }
++        }
++        SettingRow("Swipe distance", "How far to swipe before it counts.") {
++            Select(
++                st.swipeDistance,
++                listOf(SwipeDistance.SHORT to "Short", SwipeDistance.MEDIUM to "Medium", SwipeDistance.LONG to "Long"),
++            ) { d -> store.setSettings { it.copy(swipeDistance = d) } }
++        }
++        ToggleRow("Reverse touchpad direction", "Turn on if swiping the wrong way goes back. It depends on your natural-scrolling setting.", st.swipeReverse) { on ->
++            store.setSettings { it.copy(swipeReverse = on) }
++        }
++    }
+ }
+ 
+ @Composable
+@@ -306,7 +320,7 @@ private fun Shortcuts() {
+ }
+ 
+ @Composable
+-private fun About() {
++private fun About(store: Store) {
+     val ctx = LocalContext.current
+     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
+     Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+@@ -316,7 +330,52 @@ private fun About() {
+             color = LocalContentColor.current.copy(alpha = .65f),
+         )
+         Text("An Arc-style browser for Android, inspired by YARC. Not affiliated with The Browser Company.", Modifier.padding(top = 16.dp))
+-        Text("AARC collects nothing. Your tabs, Spaces and settings stay on this device.", Modifier.padding(top = 8.dp))
++        Text(
++            "AARC has no analytics or tracking. Your tabs, Spaces and settings stay on this device. On its own it only fetches the icons of pages you open and, if you leave it on, checks GitHub for new versions.",
++            Modifier.padding(top = 8.dp),
++        )
++    }
++    UpdatesGroup(store)
++}
++
++@Composable
++private fun UpdatesGroup(store: Store) {
++    val ctx = LocalContext.current
++    val st = store.state.settings
++    val outline = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current)
++    val tight = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
++    Group("Updates") {
++        SettingRow("Channel", "Stable: tested releases. Beta: early releases too. Nightly: every change on main.") {
++            Select(
++                st.updateChannel,
++                listOf(UpdateChannel.STABLE to "Stable", UpdateChannel.BETA to "Beta", UpdateChannel.NIGHTLY to "Nightly"),
++            ) { c ->
++                store.setSettings { it.copy(updateChannel = c) }
++                Updater.reset()
++            }
++        }
++        ToggleRow("Check automatically", "Looks for a new version on GitHub when AARC starts.", st.autoCheckUpdates) { on ->
++            store.setSettings { it.copy(autoCheckUpdates = on) }
++        }
++        SettingRow("Version ${Updater.installedName(ctx)}", Updater.status ?: "Not checked yet.") {
++            if (Updater.busy) {
++                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
++            } else {
++                OutlinedButton({ Updater.check(ctx, st.updateChannel) }, contentPadding = tight, colors = outline) { Text("Check") }
++                Updater.available?.let { found ->
++                    Spacer(Modifier.width(6.dp))
++                    Button({ Updater.downloadAndInstall(ctx, found) }, contentPadding = tight) { Text("Install ${found.name}") }
++                }
++            }
++        }
++    }
++    Updater.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
++    Updater.available?.takeIf { it.notes.isNotBlank() }?.let { found ->
++        Text(
++            "What's new in ${found.name}:\n" + found.notes.trim().take(600),
++            Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall,
++            color = LocalContentColor.current.copy(alpha = .75f),
++        )
+     }
+ }
+ 
+diff --git a/app/src/main/java/app/aarc/Store.kt b/app/src/main/java/app/aarc/Store.kt
+index 10146a6..d5123d4 100644
+--- a/app/src/main/java/app/aarc/Store.kt
++++ b/app/src/main/java/app/aarc/Store.kt
+@@ -53,6 +53,12 @@ data class DownloadItem(
+ 
+ @Serializable enum class ThemeMode { SYSTEM, LIGHT, DARK }
+ 
++/** Which GitHub releases the in-app updater follows (see Updater). */
++@Serializable enum class UpdateChannel { STABLE, BETA, NIGHTLY }
++
++/** How far a two-finger swipe has to travel before it goes back or forward. */
++@Serializable enum class SwipeDistance(val dp: Float) { SHORT(100f), MEDIUM(160f), LONG(260f) }
++
+ /** Where the browser's Monet colours come from. */
+ @Serializable enum class ColorSource { WALLPAPER, SYSTEM, SPACE }
+ 
+@@ -73,6 +79,11 @@ data class AppSettings(
+     val archiveAfterHours: Int = 12, // 0 = never
+     val sidebarRight: Boolean = false,
+     val reduceMotion: Boolean = false,
++    val updateChannel: UpdateChannel = UpdateChannel.STABLE,
++    val autoCheckUpdates: Boolean = true,
++    val swipeNav: Boolean = true,            // two-finger swipe = back / forward
++    val swipeDistance: SwipeDistance = SwipeDistance.MEDIUM,
++    val swipeReverse: Boolean = false,       // flip the touchpad direction (natural scrolling off)
+ )
+ 
+ @Serializable
+diff --git a/app/src/main/java/app/aarc/Ui.kt b/app/src/main/java/app/aarc/Ui.kt
+index 0bca889..86dc25b 100644
+--- a/app/src/main/java/app/aarc/Ui.kt
++++ b/app/src/main/java/app/aarc/Ui.kt
+@@ -119,6 +119,20 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
+                 } else {
+                     StartPage(store, space, tab)
+                 }
++                // A brief arrow after a two-finger swipe goes back or forward.
++                LaunchedEffect(ui.hintTick) { if (ui.hint != 0) { delay(600); ui.hint = 0 } }
++                if (ui.hint != 0) {
++                    Surface(
++                        modifier = Modifier.align(if (ui.hint < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(24.dp),
++                        shape = CircleShape,
++                        color = MaterialTheme.colorScheme.primaryContainer,
++                        shadowElevation = 6.dp,
++                    ) {
++                        Box(Modifier.padding(14.dp)) {
++                            Sym(if (ui.hint < 0) R.drawable.ic_arrow_back else R.drawable.ic_arrow_forward, size = 28.dp)
++                        }
++                    }
++                }
+             }
+             if (ui.sidebar && s.settings.sidebarRight) Sidebar(store, pool, ui, space, tab, Modifier.fillMaxHeight())
+         }
+diff --git a/app/src/main/java/app/aarc/Updater.kt b/app/src/main/java/app/aarc/Updater.kt
+new file mode 100644
+index 0000000..832e3a9
+--- /dev/null
++++ b/app/src/main/java/app/aarc/Updater.kt
+@@ -0,0 +1,218 @@
++package app.aarc
++
++import android.content.Context
++import android.content.Intent
++import android.net.Uri
++import android.os.Build
++import android.os.Handler
++import android.os.Looper
++import android.provider.Settings
++import android.text.format.Formatter
++import android.widget.Toast
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.core.content.FileProvider
++import org.json.JSONArray
++import java.io.File
++import java.net.HttpURLConnection
++import java.net.URL
++import java.security.MessageDigest
++
++/** GitHub repository whose releases carry AARC's APKs, named aarc-<version>-<build number>.apk (see the CI workflow). */
++const val UPDATE_REPO = "NaufalF22/yarc-android"
++
++class UpdateInfo(
++    val name: String,
++    val code: Long,
++    val url: String,
++    val sha256: String?,
++    val size: Long,
++    val notes: String,
++    val tag: String,
++)
++
++/**
++ * Update channels, all read from the repository's GitHub releases:
++ *  - Stable: normal releases (tags like v0.2.0)
++ *  - Beta: also pre-releases (tags like v0.2.0-beta.1)
++ *  - Nightly: also the rolling "nightly" build made from every push to main
++ * A build is newer when its build number (the last number in the APK name) is higher than the installed one.
++ */
++object Updater {
++    var available by mutableStateOf<UpdateInfo?>(null); private set
++    var status by mutableStateOf<String?>(null); private set
++    var busy by mutableStateOf(false); private set
++    var progress by mutableStateOf<Float?>(null); private set
++
++    private val main = Handler(Looper.getMainLooper())
++    private val assetName = Regex("""^aarc-(.+)-(\d+)\.apk$""")
++
++    private fun info(ctx: Context) = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
++    fun installedName(ctx: Context): String = runCatching { info(ctx).versionName }.getOrNull() ?: "?"
++
++    @Suppress("DEPRECATION")
++    fun installedCode(ctx: Context): Long = runCatching {
++        val p = info(ctx)
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) p.longVersionCode else p.versionCode.toLong()
++    }.getOrDefault(0L)
++
++    /** Forget the last result (used when the channel changes). */
++    fun reset() { available = null; status = null }
++
++    /** Looks for a newer build on [channel]. [quiet] (the check at startup) only speaks up when something is found. */
++    fun check(ctx: Context, channel: UpdateChannel, quiet: Boolean = false) {
++        if (busy) return
++        val app = ctx.applicationContext
++        busy = true
++        if (!quiet) status = "Checking…"
++        Thread {
++            val result = runCatching { fetch(app, channel) }
++            main.post {
++                busy = false
++                result.onSuccess { found ->
++                    available = found
++                    if (found != null) {
++                        status = "Version ${found.name} is available."
++                        if (quiet) Toast.makeText(app, "AARC ${found.name} is available. See Settings > About.", Toast.LENGTH_LONG).show()
++                    } else {
++                        status = "You're up to date (${installedName(app)})."
++                    }
++                }.onFailure { e ->
++                    if (!quiet) status = "Couldn't check for updates: ${e.message}"
++                }
++            }
++        }.start()
++    }
++
++    private fun fetch(ctx: Context, channel: UpdateChannel): UpdateInfo? {
++        val c = URL("https://api.github.com/repos/$UPDATE_REPO/releases?per_page=30").openConnection() as HttpURLConnection
++        c.connectTimeout = 8000
++        c.readTimeout = 8000
++        c.setRequestProperty("Accept", "application/vnd.github+json")
++        c.setRequestProperty("User-Agent", "AARC")
++        val json = try {
++            if (c.responseCode != 200) error("GitHub answered ${c.responseCode} (is the repository public?)")
++            c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
++        } finally {
++            c.disconnect()
++        }
++        val have = installedCode(ctx)
++        var best: UpdateInfo? = null
++        val releases = JSONArray(json)
++        for (i in 0 until releases.length()) {
++            val r = releases.getJSONObject(i)
++            if (r.optBoolean("draft")) continue
++            val tag = r.optString("tag_name")
++            val eligible = when (channel) {
++                UpdateChannel.STABLE -> !r.optBoolean("prerelease")
++                UpdateChannel.BETA -> tag != "nightly"
++                UpdateChannel.NIGHTLY -> true
++            }
++            if (!eligible) continue
++            val assets = r.optJSONArray("assets") ?: continue
++            for (j in 0 until assets.length()) {
++                val a = assets.getJSONObject(j)
++                val m = assetName.matchEntire(a.optString("name")) ?: continue
++                val code = m.groupValues[2].toLong()
++                if (code <= have || (best != null && code <= best.code)) continue
++                best = UpdateInfo(
++                    name = m.groupValues[1],
++                    code = code,
++                    url = a.getString("browser_download_url"),
++                    sha256 = a.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 },
++                    size = a.optLong("size"),
++                    notes = r.optString("body"),
++                    tag = tag,
++                )
++            }
++        }
++        return best
++    }
++
++    private fun canInstall(ctx: Context) =
++        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ctx.packageManager.canRequestPackageInstalls()
++
++    /** Downloads the APK, checks it against GitHub's SHA-256 when given, then hands it to Android's installer. */
++    fun downloadAndInstall(ctx: Context, update: UpdateInfo) {
++        if (busy) return
++        if (!canInstall(ctx)) {
++            // Android asks for this once per app: "Install unknown apps".
++            status = "Allow AARC to install apps in the screen that just opened, then tap Install again."
++            ctx.startActivity(
++                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
++                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            )
++            return
++        }
++        val app = ctx.applicationContext
++        busy = true
++        progress = 0f
++        status = "Downloading ${update.name}…"
++        Thread {
++            val result = runCatching {
++                val dir = File(app.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
++                val file = File(dir, "aarc-${update.name}-${update.code}.apk")
++                val c = URL(update.url).openConnection() as HttpURLConnection // follows GitHub's redirect to the file host
++                c.connectTimeout = 10_000
++                c.readTimeout = 20_000
++                c.setRequestProperty("User-Agent", "AARC")
++                val digest = MessageDigest.getInstance("SHA-256")
++                try {
++                    if (c.responseCode != 200) error("download failed (${c.responseCode})")
++                    val total = c.contentLengthLong.takeIf { it > 0 } ?: update.size
++                    c.inputStream.use { ins ->
++                        file.outputStream().use { out ->
++                            val buf = ByteArray(64 * 1024)
++                            var done = 0L
++                            var tick = 0L
++                            while (true) {
++                                val n = ins.read(buf)
++                                if (n < 0) break
++                                out.write(buf, 0, n)
++                                digest.update(buf, 0, n)
++                                done += n
++                                val t = System.nanoTime()
++                                if (total > 0 && t - tick > 150_000_000L) {
++                                    tick = t
++                                    val p = (done.toFloat() / total).coerceIn(0f, 1f)
++                                    main.post { progress = p }
++                                }
++                            }
++                        }
++                    }
++                } finally {
++                    c.disconnect()
++                }
++                update.sha256?.let { expected ->
++                    val got = digest.digest().joinToString("") { "%02x".format(it) }
++                    if (!got.equals(expected, ignoreCase = true)) {
++                        file.delete()
++                        error("the file didn't match the checksum GitHub published")
++                    }
++                }
++                file
++            }
++            main.post {
++                busy = false
++                progress = null
++                result.onSuccess { file ->
++                    status = "Downloaded ${update.name} (${Formatter.formatShortFileSize(app, file.length())}). Confirm the install when Android asks."
++                    launchInstaller(ctx, file)
++                }.onFailure { e -> status = "Update failed: ${e.message}" }
++            }
++        }.start()
++    }
++
++    private fun launchInstaller(ctx: Context, file: File) {
++        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
++        val intent = Intent(Intent.ACTION_VIEW)
++            .setDataAndType(uri, "application/vnd.android.package-archive")
++            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
++        try {
++            ctx.startActivity(intent)
++        } catch (_: Exception) {
++            status = "No installer is available on this device."
++        }
++    }
++}
+diff --git a/app/src/main/res/xml/file_paths.xml b/app/src/main/res/xml/file_paths.xml
+new file mode 100644
+index 0000000..dc842f2
+--- /dev/null
++++ b/app/src/main/res/xml/file_paths.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<paths>
++    <!-- Downloaded updates are kept here until installed -->
++    <cache-path name="updates" path="updates/" />
++</paths>
