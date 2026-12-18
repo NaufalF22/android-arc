@@ -272,6 +272,19 @@ class Store(private val file: File) {
         t.copy(kind = kind, home = if (kind == Kind.TODAY) null else (t.home ?: t.url))
     }
 
+    /** Change the saved destination of a pinned tab. */
+    fun setPinnedUrl(id: String, url: String) = mapTab(id) { t ->
+        if (t.kind == Kind.PINNED) t.copy(home = url, url = url) else t
+    }
+
+    /** Reset a pinned tab to its saved destination. */
+    fun resetPinned(id: String) = mapTab(id) { t ->
+        if (t.kind == Kind.PINNED) t.copy(url = t.home ?: t.url) else t
+    }
+
+    /** Give a sidebar tab a user-defined title without changing its destination. */
+    fun renameTab(id: String, title: String) = mapTab(id) { it.copy(title = title) }
+
     /** Pinned/favorite tabs are only unloaded (and reset to their home URL); others go to the archive. */
     fun closeTab(id: String) {
         val sp = state.spaces.firstOrNull { x -> x.tabs.any { it.id == id } } ?: return
