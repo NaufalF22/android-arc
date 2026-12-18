@@ -2,6 +2,8 @@ package app.aarc
 
 import android.net.Uri
 import android.content.Context
+import android.content.Intent
+import android.app.Activity
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
@@ -27,6 +29,34 @@ class WebPool(private val ctx: Context, private val store: Store) {
 
     /** GeckoViews currently hosting sessions (one per visible split pane). */
     private val hosts = HashMap<String, GeckoView>()
+
+    private var pendingFilePrompt: GeckoSession.PromptDelegate.FilePrompt? = null
+    private var pendingFileResult: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? = null
+    private val filePickerRequest = 7402
+
+    /** Completes the Gecko file-input prompt after Android's document picker returns. */
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != filePickerRequest) return false
+        val prompt = pendingFilePrompt
+        val result = pendingFileResult
+        pendingFilePrompt = null
+        pendingFileResult = null
+        if (prompt != null && result != null) {
+            val uris = buildList {
+                data?.clipData?.let { clip ->
+                    for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(::add)
+                }
+                if (isEmpty()) data?.data?.let(::add)
+            }.distinct()
+            val response = if (resultCode == Activity.RESULT_OK && uris.isNotEmpty()) {
+                prompt.confirm(ctx, uris.toTypedArray())
+            } else {
+                prompt.dismiss()
+            }
+            result.complete(response)
+        }
+        return true
+    }
 
     /** WebExtension management and the permission prompt (see ExtensionManager). */
     val extensions = ExtensionManager(rt)
@@ -68,6 +98,40 @@ class WebPool(private val ctx: Context, private val store: Store) {
 
     private fun wire(id: String, profile: String, s: GeckoSession) {
         // Set before open() (works around a GeckoView bug).
+        s.promptDelegate = object : GeckoSession.PromptDelegate {
+            override fun onFilePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.FilePrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                pendingFilePrompt?.dismiss()
+                pendingFileResult?.complete(pendingFilePrompt?.dismiss())
+                pendingFilePrompt = prompt
+                pendingFileResult = result
+
+                val intent = Intent(
+                    if (prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.FOLDER)
+                        Intent.ACTION_OPEN_DOCUMENT_TREE else Intent.ACTION_OPEN_DOCUMENT
+                ).addCategory(Intent.CATEGORY_OPENABLE).apply {
+                    type = prompt.mimeTypes?.firstOrNull() ?: "*/*"
+                    if (!prompt.mimeTypes.isNullOrEmpty() && prompt.mimeTypes.size > 1) {
+                        putExtra(Intent.EXTRA_MIME_TYPES, prompt.mimeTypes)
+                    }
+                    putExtra(
+                        Intent.EXTRA_ALLOW_MULTIPLE,
+                        prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE
+                    )
+                }
+                try {
+                    (ctx as Activity).startActivityForResult(intent, filePickerRequest)
+                } catch (_: Exception) {
+                    pendingFilePrompt = null
+                    pendingFileResult = null
+                    result.complete(prompt.dismiss())
+                }
+                return result
+            }
+        }
         s.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) {
