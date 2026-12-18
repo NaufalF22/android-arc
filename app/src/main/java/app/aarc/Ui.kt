@@ -415,8 +415,6 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                 .background(if (selected) LocalContentColor.current.copy(alpha = .14f) else Color.Transparent)
-                .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true })
-                .onGloballyPositioned { rowBounds = it.boundsInRoot() }
                 .pointerInput(t.id) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { offset ->
@@ -442,6 +440,8 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                         onDragCancel = { ui.draggedTabId = null },
                     )
                 }
+                .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true })
+                .onGloballyPositioned { rowBounds = it.boundsInRoot() }
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
