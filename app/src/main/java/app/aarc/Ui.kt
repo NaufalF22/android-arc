@@ -93,6 +93,10 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
         val s = store.state
         val space = s.spaces.first { it.id == s.activeSpace }
         val tab = space.tabs.firstOrNull { it.id == s.activeTab }
+        val splitTab = space.tabs.firstOrNull { it.id == ui.splitTabId && it.id != tab?.id }
+        LaunchedEffect(space.id, splitTab?.id) {
+            if (ui.splitTabId != null && splitTab == null) ui.splitTabId = null
+        }
         val activity = LocalContext.current as Activity
         val bg = Color(space.color).copy(alpha = .10f).compositeOver(MaterialTheme.colorScheme.primaryContainer)
         // Text outside a Surface defaulted to black (unreadable on dark). Pick whichever of
@@ -109,15 +113,24 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                 Modifier.weight(1f).fillMaxHeight().padding(6.dp)
                     .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
             ) {
-                if (tab != null && tab.url != START_URL) {
-                    AndroidView(
-                        factory = { GeckoView(it).also { gv -> pool.host = gv } },
-                        modifier = Modifier.fillMaxSize(),
-                        update = { pool.show(tab, space.profile) },
-                        onRelease = { gv -> if (pool.host === gv) pool.host = null; gv.releaseSession() },
-                    )
+                if (splitTab != null && tab != null) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            SplitPaneHeader(tab, selected = true) { }
+                            WebPane(store, pool, space, tab, Modifier.weight(1f).fillMaxWidth())
+                        }
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            SplitPaneHeader(splitTab, selected = false) {
+                                val previous = store.state.activeTab
+                                ui.splitTabId = previous
+                                store.selectTab(splitTab.id)
+                            }
+                            WebPane(store, pool, space, splitTab, Modifier.weight(1f).fillMaxWidth())
+                        }
+                    }
                 } else {
-                    StartPage(store, space, tab)
+                    WebPane(store, pool, space, tab, Modifier.fillMaxSize())
                 }
                 // A brief arrow after a two-finger swipe goes back or forward.
                 LaunchedEffect(ui.hintTick) { if (ui.hint != 0) { delay(600); ui.hint = 0 } }
@@ -141,6 +154,7 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
         }
         ui.bar?.let { CommandBar(store, pool, ui, it) }
         if (ui.newSpace) NewSpaceDialog(store, ui)
+        if (ui.splitPicker) SplitTabDialog(store, ui, space, tab)
         if (ui.settingsOpen) SettingsSheet(store, pool, ui)
         if (ui.libraryOpen) LibrarySheet(store, ui)
         ExtensionPromptDialog(pool.extensions)
@@ -202,6 +216,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             Nav(R.drawable.ic_arrow_forward) { if (pool.canGoForward()) pool.forward() }
             Nav(R.drawable.ic_refresh) { pool.reload() }
             Nav(R.drawable.ic_settings) { ui.settingsOpen = true }
+            Nav(R.drawable.ic_view_sidebar) { ui.splitPicker = true }
             Spacer(Modifier.weight(1f))
             Nav(if (ui.sidebar) R.drawable.ic_left_panel_close else R.drawable.ic_view_sidebar) { ui.sidebar = !ui.sidebar }
         }
@@ -445,6 +460,66 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             dismissButton = { TextButton(onClick = { editPinnedUrl = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun WebPane(store: Store, pool: WebPool, space: Space, tab: Tab?, modifier: Modifier) {
+    if (tab != null && tab.url != START_URL) {
+        AndroidView(
+            factory = { GeckoView(it) },
+            modifier = modifier,
+            update = { pool.show(tab, space.profile, it) },
+            onRelease = { gv -> pool.detach(gv) },
+        )
+    } else {
+        Box(modifier) { StartPage(store, space, tab) }
+    }
+}
+
+@Composable
+private fun SplitPaneHeader(tab: Tab, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(34.dp).background(
+            if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+        ).clickable(onClick = onClick).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SiteIcon(tab.url, 16.dp, host(tab.url).take(1).uppercase())
+        Spacer(Modifier.width(7.dp))
+        Text(tab.title.ifBlank { host(tab.url) }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun SplitTabDialog(store: Store, ui: UiState, space: Space, active: Tab?) {
+    val choices = space.tabs.filter { it.id != active?.id }
+    AlertDialog(
+        onDismissRequest = { ui.splitPicker = false },
+        title = { Text(if (ui.splitTabId == null) "Split tab" else "Change split tab") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                choices.forEach { candidate ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .clickable { ui.splitTabId = candidate.id; ui.splitPicker = false }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SiteIcon(candidate.url, 20.dp, host(candidate.url).take(1).uppercase())
+                        Spacer(Modifier.width(10.dp))
+                        Text(candidate.title.ifBlank { host(candidate.url) }, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (choices.isEmpty()) Text("Open another tab first.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { ui.splitTabId = null; ui.splitPicker = false }) { Text("Close split") }
+        },
+        dismissButton = { TextButton(onClick = { ui.splitPicker = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable
