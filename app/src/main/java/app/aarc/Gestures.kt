@@ -74,7 +74,7 @@ class SwipeNav(
     private var startY = 0f
     private var fromLeftEdge = false
     private val edgeWidth get() = 32f * density
-    private val screenWidth get() = ctx.resources.displayMetrics.widthPixels.toFloat()
+    private val screenWidth = ctx.resources.displayMetrics.widthPixels.toFloat()
 
     /**
      * One-finger edge swipe: left edge -> back, right edge -> forward.
