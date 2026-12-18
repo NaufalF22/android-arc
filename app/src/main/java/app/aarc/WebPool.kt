@@ -114,14 +114,15 @@ class WebPool(private val ctx: Context, private val store: Store) {
                 pendingFileResult = result
 
                 val folder = prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.FOLDER
+                val mimeTypes = prompt.mimeTypes
                 val intent = Intent(
                     if (folder) Intent.ACTION_OPEN_DOCUMENT_TREE else Intent.ACTION_OPEN_DOCUMENT
                 ).apply {
                     if (!folder) {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = prompt.mimeTypes?.firstOrNull() ?: "*/*"
-                        if (!prompt.mimeTypes.isNullOrEmpty() && prompt.mimeTypes.size > 1) {
-                            putExtra(Intent.EXTRA_MIME_TYPES, prompt.mimeTypes)
+                        type = mimeTypes?.firstOrNull() ?: "*/*"
+                        if (!mimeTypes.isNullOrEmpty() && mimeTypes.size > 1) {
+                            putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
                         }
                         putExtra(
                             Intent.EXTRA_ALLOW_MULTIPLE,
