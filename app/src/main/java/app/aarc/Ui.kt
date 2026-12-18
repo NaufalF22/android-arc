@@ -361,8 +361,6 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
     var menu by remember { mutableStateOf(false) }
     var editPinnedUrl by remember { mutableStateOf(false) }
     var pinnedUrlDraft by remember(t.home) { mutableStateOf(t.home.orEmpty()) }
-    var rename by remember { mutableStateOf(false) }
-    var titleDraft by remember(t.title) { mutableStateOf(t.title) }
     DisposableEffect(menu) {
         if (menu) ui.holdPeek = true
         onDispose { if (menu) ui.holdPeek = false }
@@ -410,11 +408,6 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                     menu = false
                 })
             }
-            DropdownMenuItem(text = { Text("Rename") }, onClick = {
-                titleDraft = t.title
-                rename = true
-                menu = false
-            })
             DropdownMenuItem(
                 text = { Text(if (t.kind == Kind.PINNED) "Unpin" else "Pin") },
                 onClick = { store.setKind(t.id, if (t.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED); menu = false },
@@ -449,19 +442,6 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editPinnedUrl = false }) { Text("Cancel") } },
-        )
-    }
-    if (rename) {
-        AlertDialog(
-            onDismissRequest = { rename = false },
-            title = { Text("Rename tab") },
-            text = {
-                OutlinedTextField(value = titleDraft, onValueChange = { titleDraft = it }, singleLine = true)
-            },
-            confirmButton = {
-                TextButton(onClick = { store.renameTab(t.id, titleDraft.trim()); rename = false }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { rename = false }) { Text("Cancel") } },
         )
     }
 }
