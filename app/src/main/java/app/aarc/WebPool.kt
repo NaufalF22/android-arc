@@ -30,6 +30,8 @@ class WebPool(private val ctx: Context, private val store: Store) {
     /** GeckoViews currently hosting sessions (one per visible split pane). */
     private val hosts = HashMap<String, GeckoView>()
 
+    var onContextMenu: ((String, GeckoSession.ContentDelegate.ContextElement) -> Unit)? = null
+
     private var pendingFilePrompt: GeckoSession.PromptDelegate.FilePrompt? = null
     private var pendingFileResult: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? = null
     private val filePickerRequest = 7402
@@ -137,6 +139,14 @@ class WebPool(private val ctx: Context, private val store: Store) {
             }
         }
         s.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onContextMenu(
+                session: GeckoSession,
+                screenX: Int,
+                screenY: Int,
+                element: GeckoSession.ContentDelegate.ContextElement,
+            ) {
+                onContextMenu?.invoke(id, element)
+            }
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) {
                     store.retitle(id, title)
@@ -197,6 +207,21 @@ class WebPool(private val ctx: Context, private val store: Store) {
     fun back() { current()?.goBack(true) }
     fun forward() { current()?.goForward(true) }
     fun reload() { current()?.reload() }
+
+    fun loadInTab(id: String, url: String) {
+        sessions[id]?.loadUri(url)
+    }
+
+    fun findInTab(id: String, query: String, forward: Boolean = true) {
+        sessions[id]?.finder?.find(
+            query,
+            if (forward) GeckoSession.FINDER_FIND_FORWARD else 0,
+        )
+    }
+
+    fun clearFindInTab(id: String) {
+        sessions[id]?.finder?.clear()
+    }
 
     /** Loads [url] in the active tab. Returns false if there is no live tab. */
     fun load(url: String): Boolean {
