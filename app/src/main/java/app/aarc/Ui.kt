@@ -216,7 +216,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             Nav(R.drawable.ic_arrow_forward) { if (pool.canGoForward()) pool.forward() }
             Nav(R.drawable.ic_refresh) { pool.reload() }
             Nav(R.drawable.ic_settings) { ui.settingsOpen = true }
-            Nav(R.drawable.ic_view_sidebar) { ui.splitPicker = true }
+            SideButton("Split") { ui.splitPicker = true }
             Spacer(Modifier.weight(1f))
             Nav(if (ui.sidebar) R.drawable.ic_left_panel_close else R.drawable.ic_view_sidebar) { ui.sidebar = !ui.sidebar }
         }
