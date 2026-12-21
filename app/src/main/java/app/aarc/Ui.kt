@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import android.view.DragEvent
 import android.os.Build
 import org.mozilla.geckoview.GeckoView
 import android.view.ViewGroup
@@ -720,6 +721,14 @@ private fun WebPane(store: Store, pool: WebPool, space: Space, tab: Tab?, modifi
         AndroidView(
             factory = {
                 GeckoView(it).apply {
+                    // GeckoView forwards native DragEvents to Gecko. Request temporary URI
+                    // access on DROP, then let GeckoView's own onDragEvent process the payload.
+                    setOnDragListener { _, event ->
+                        if (event.action == DragEvent.ACTION_DROP) {
+                            pool.retainDragPermissions(event)
+                        }
+                        false
+                    }
                     setOnContextClickListener {
                         pool.showPageContext(tab.id)
                         true
