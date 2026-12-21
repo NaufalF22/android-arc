@@ -4,6 +4,9 @@ import android.net.Uri
 import android.content.Context
 import android.content.Intent
 import android.app.Activity
+import android.view.DragEvent
+import android.view.DragAndDropPermissions
+import android.os.Build
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
@@ -36,6 +39,19 @@ class WebPool(private val ctx: Context, private val store: Store) {
     private var pendingFilePrompt: GeckoSession.PromptDelegate.FilePrompt? = null
     private var pendingFileResult: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? = null
     private val filePickerRequest = 7402
+    // Keep URI grants alive while Gecko consumes the dropped content. Released with the Activity.
+    private val dragPermissions = mutableListOf<DragAndDropPermissions>()
+
+    fun retainDragPermissions(event: DragEvent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        runCatching { (ctx as? Activity)?.requestDragAndDropPermissions(event) }
+            .getOrNull()?.let(dragPermissions::add)
+    }
+
+    fun releaseDragPermissions() {
+        dragPermissions.forEach { permissions -> runCatching { permissions.release() } }
+        dragPermissions.clear()
+    }
 
     /** Completes the Gecko file-input prompt after Android's document picker returns. */
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
