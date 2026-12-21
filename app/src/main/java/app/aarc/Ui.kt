@@ -328,7 +328,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
 
         // Today tabs (scrolls)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SideButton("New Tab", R.drawable.ic_add) { store.openTab(START_URL, "New Tab") }
+            SideButton("New Tab", R.drawable.ic_add) { store.openTab("about:blank", "New Tab"); ui.bar = "" }
             Spacer(Modifier.weight(1f))
             SideButton("Clear") { pool.clearToday() }
         }
@@ -814,7 +814,7 @@ fun CommandBar(store: Store, pool: WebPool, ui: UiState, initial: String) {
         val url = normalize(text, store.state.settings.searchEngine)
         val cur = store.tab
         when {
-            cur != null && cur.url == START_URL -> store.relocated(cur.id, url)
+            cur != null && (cur.url == START_URL || cur.url == "about:blank") -> { if (cur.url == "about:blank") pool.load(url) else store.relocated(cur.id, url) }
             editing && pool.load(url) -> {}
             else -> store.openTab(url)
         }
@@ -887,7 +887,7 @@ private fun StartPage(store: Store, space: Space, tab: Tab?) {
     fun go(text: String) {
         if (text.isBlank()) return
         val url = normalize(text, engine)
-        if (tab != null && tab.url == START_URL) store.relocated(tab.id, url) else store.openTab(url)
+        if (tab != null && (tab.url == START_URL || tab.url == "about:blank")) { if (tab.url == "about:blank") store.relocated(tab.id, url) else store.relocated(tab.id, url) } else store.openTab(url)
     }
 
     val sites = space.tabs.filter { it.kind != Kind.TODAY && it.url != START_URL }
