@@ -111,6 +111,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() { super.onPause(); store.save() }
 
+    override fun onDestroy() {
+        if (::pool.isInitialized) pool.releaseDragPermissions()
+        super.onDestroy()
+    }
+
     // Two-finger swipes are watched here, before the page sees the touches.
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (swipe.onTouchpadGesture(ev)) return true
