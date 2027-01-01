@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         pool.onPageContextMenu = { tabId ->
             ui.webContextMenu = WebContextMenu(tabId, null, null, null, null, null)
         }
-        pool.onContextMenu = { tabId, element ->
+        pool.onContextMenu = { tabId, x, y, element ->
             ui.webContextMenu = WebContextMenu(
                 tabId = tabId,
                 linkUri = element.linkUri,
@@ -66,8 +66,8 @@ class MainActivity : ComponentActivity() {
                 linkText = element.linkText,
                 altText = element.altText,
                 title = element.title,
-                x = 24,
-                y = 100,
+                x = x,
+                y = y,
             )
         }
         swipe = SwipeNav(
