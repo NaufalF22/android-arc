@@ -90,6 +90,7 @@ data class AppSettings(
 data class Tab(
     val id: String = UUID.randomUUID().toString(),
     val url: String,
+    val privateMode: Boolean = false,
     val title: String = "",
     val kind: Kind = Kind.TODAY,
     val home: String? = null, // pinned/favorite URL
@@ -151,7 +152,16 @@ class Store(private val file: File) {
         AppState(listOf(s), s.id)
     }
 
-    fun save() { runCatching { file.writeText(json.encodeToString(state)) } }
+    fun save() {
+        // Incognito tabs exist only in memory: never serialize their URLs or titles.
+        val persistent = state.copy(
+            spaces = state.spaces.map { sp -> sp.copy(tabs = sp.tabs.filterNot { it.privateMode }) },
+            activeTab = tab?.takeUnless { it.privateMode }?.id
+                ?: space.tabs.firstOrNull { !it.privateMode && it.id != state.activeTab }?.id,
+            archive = state.archive.filterNot { it.privateMode },
+        )
+        runCatching { file.writeText(json.encodeToString(persistent)) }
+    }
 
     private fun update(f: (AppState) -> AppState) { state = f(state); save() }
 
@@ -159,8 +169,8 @@ class Store(private val file: File) {
         s.copy(spaces = s.spaces.map { sp -> sp.copy(tabs = sp.tabs.map { t -> if (t.id == id) f(t) else t }) })
     }
 
-    fun openTab(url: String, title: String = "") {
-        val t = Tab(url = url, title = title)
+    fun openTab(url: String, title: String = "", privateMode: Boolean = false) {
+        val t = Tab(url = url, title = title, privateMode = privateMode)
         update { s ->
             s.copy(
                 spaces = s.spaces.map { if (it.id == s.activeSpace) it.copy(tabs = listOf(t) + it.tabs) else it },
@@ -289,6 +299,13 @@ class Store(private val file: File) {
     fun closeTab(id: String) {
         val sp = state.spaces.firstOrNull { x -> x.tabs.any { it.id == id } } ?: return
         val t = sp.tabs.first { it.id == id }
+        if (t.privateMode) {
+            update { s -> s.copy(
+                spaces = s.spaces.map { x -> if (x.id == sp.id) x.copy(tabs = x.tabs.filterNot { it.id == id }) else x },
+                activeTab = if (s.activeTab == id) sp.tabs.firstOrNull { it.id != id && !it.privateMode }?.id else s.activeTab,
+            ) }
+            return
+        }
         if (t.kind != Kind.TODAY) {
             mapTab(id) { it.copy(url = it.home ?: it.url) }
             if (state.activeTab == id) update { it.copy(activeTab = null) }
