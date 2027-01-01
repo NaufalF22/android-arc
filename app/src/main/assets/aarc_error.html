@@ -32,6 +32,7 @@ button.secondary{background:color-mix(in srgb,CanvasText 10%,transparent);color:
   <div class="actions">
     <button onclick="retry()">Try again</button>
     <button class="secondary" onclick="history.back()">Go back</button>
+    <button class="secondary" id="cert-continue" hidden onclick="continueWithCertificate()">Continue anyway</button>
   </div>
 </main>
 <script>
@@ -44,7 +45,24 @@ document.getElementById("code").textContent=code?"ERR "+code:"404";
 document.getElementById("url").textContent=target;
 document.getElementById("technical").textContent=message?decodeURIComponentSafe(message):"";
 function decodeURIComponentSafe(v){try{return decodeURIComponent(v)}catch(_){return v}}
+function isLocalTarget(value){
+  try{
+    const h=new URL(value).hostname.toLowerCase();
+    if(h==="localhost"||h.endsWith(".local"))return true;
+    const p=h.split(".").map(Number);
+    if(p.length!==4||p.some(n=>!Number.isInteger(n)||n<0||n>255))return false;
+    return p[0]===10||(p[0]===192&&p[1]===168)||(p[0]===172&&p[1]>=16&&p[1]<=31)||p[0]===127||(p[0]===169&&p[1]===254);
+  }catch(_){return false}
+}
 function retry(){if(target)location.href=target}
+function continueWithCertificate(){
+  if(!isLocalTarget(target)||typeof document.addCertException!=="function")return;
+  document.addCertException(true).then(()=>{location.href=target}).catch(()=>{});
+}
+if(category==="security"||category==="3"||category==="4"){
+  const button=document.getElementById("cert-continue");
+  if(isLocalTarget(target))button.hidden=false;
+}
 </script>
 </body>
 </html>
