@@ -1,6 +1,8 @@
 package app.aarc
 
 import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.File
 import android.content.Context
 import android.content.Intent
 import android.app.Activity
@@ -41,6 +43,7 @@ class WebPool(private val ctx: Context, private val store: Store) {
     private val filePickerRequest = 7402
     // Keep URI grants alive while Gecko consumes the dropped content. Released with the Activity.
     private val dragPermissions = mutableListOf<DragAndDropPermissions>()
+    private val uploadFiles = mutableListOf<File>()
 
     fun retainDragPermissions(event: DragEvent) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
@@ -52,6 +55,20 @@ class WebPool(private val ctx: Context, private val store: Store) {
         dragPermissions.forEach { permissions -> runCatching { permissions.release() } }
         dragPermissions.clear()
     }
+
+    private fun stageUploadFile(uri: Uri): File? = runCatching {
+        val resolver = ctx.contentResolver
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            ?.takeIf { it.isNotBlank() } ?: "upload-${System.currentTimeMillis()}"
+        val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "upload" }
+        val dir = File(ctx.cacheDir, "gecko-uploads").apply { mkdirs() }
+        val output = File.createTempFile("upload-", "-$safeName", dir)
+        resolver.openInputStream(uri)?.use { input -> output.outputStream().use { out -> input.copyTo(out) } }
+            ?: error("Cannot read selected file")
+        uploadFiles.add(output)
+        output
+    }.getOrNull()
 
     /** Completes the Gecko file-input prompt after Android's document picker returns. */
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
@@ -68,7 +85,9 @@ class WebPool(private val ctx: Context, private val store: Store) {
                 if (isEmpty()) data?.data?.let(::add)
             }.distinct()
             val response = if (resultCode == Activity.RESULT_OK && uris.isNotEmpty()) {
-                prompt.confirm(ctx, uris.toTypedArray())
+                val staged = uris.mapNotNull { uri -> stageUploadFile(uri) }
+                if (staged.isNotEmpty()) prompt.confirm(ctx, staged.map { Uri.fromFile(it) }.toTypedArray())
+                else prompt.dismiss()
             } else {
                 prompt.dismiss()
             }
