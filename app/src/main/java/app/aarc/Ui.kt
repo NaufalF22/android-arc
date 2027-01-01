@@ -366,7 +366,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                         ui.newSpace = true
                         addMenu = false
                     }
-                    SidebarMenuItem("New Incognito Tab", R.drawable.ic_visibility_off) {
+                    SidebarMenuItem("New Incognito Tab", R.drawable.ic_settings) {
                         store.openTab("about:blank", "Incognito", privateMode = true)
                         ui.bar = ""
                         addMenu = false
