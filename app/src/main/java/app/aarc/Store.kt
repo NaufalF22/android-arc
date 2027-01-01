@@ -129,10 +129,25 @@ fun host(u: String?): String =
     if (u == START_URL) "Start page"
     else runCatching { Uri.parse(u).host?.removePrefix("www.") }.getOrNull() ?: (u ?: "")
 
+private fun isLocalNetworkHost(input: String): Boolean {
+    val host = input.substringBefore('/').substringBefore(':').trim('[', ']').lowercase()
+    if (host == "localhost" || host.endsWith(".local")) return true
+    val parts = host.split(".")
+    if (parts.size != 4) return false
+    val octets = parts.mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }
+    if (octets.size != 4) return false
+    return octets[0] == 10 ||
+        (octets[0] == 192 && octets[1] == 168) ||
+        (octets[0] == 172 && octets[1] in 16..31) ||
+        (octets[0] == 127) ||
+        (octets[0] == 169 && octets[1] == 254)
+}
+
 fun normalize(q: String, engine: SearchEngine = SearchEngine.GOOGLE): String {
     val s = q.trim()
     return when {
         s.startsWith("http://") || s.startsWith("https://") -> s
+        isLocalNetworkHost(s) -> "http://$s"
         !s.contains(' ') && s.contains('.') -> "https://$s"
         else -> engine.url.replace("%s", Uri.encode(s))
     }
