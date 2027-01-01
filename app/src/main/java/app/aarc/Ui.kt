@@ -320,7 +320,6 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
         // Today tabs (scrolls)
         Row(verticalAlignment = Alignment.CenterVertically) {
             SideButton("New Tab", R.drawable.ic_add) { store.openTab("about:blank", "New Tab"); ui.bar = "" }
-            SideButton("Incognito") { store.openTab("about:blank", "Incognito", privateMode = true); ui.bar = "" }
             Spacer(Modifier.weight(1f))
             SideButton("Clear") { pool.clearToday() }
         }
@@ -349,10 +348,31 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                 }
             }
             Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.clip(CircleShape).background(LocalContentColor.current.copy(alpha = .12f))
-                    .clickable { ui.newSpace = true }.padding(7.dp),
-            ) { Sym(R.drawable.ic_add, size = 18.dp) }
+            var addMenu by remember { mutableStateOf(false) }
+            Box {
+                Box(
+                    Modifier.clip(CircleShape).background(LocalContentColor.current.copy(alpha = .12f))
+                        .clickable { addMenu = true }.padding(7.dp),
+                ) { Sym(R.drawable.ic_add, size = 18.dp) }
+                DropdownMenu(
+                    expanded = addMenu,
+                    onDismissRequest = { addMenu = false },
+                    modifier = Modifier.width(210.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 5.dp,
+                ) {
+                    SidebarMenuItem("New Space", R.drawable.ic_add) {
+                        ui.newSpace = true
+                        addMenu = false
+                    }
+                    SidebarMenuItem("New Incognito Tab", R.drawable.ic_visibility_off) {
+                        store.openTab("about:blank", "Incognito", privateMode = true)
+                        ui.bar = ""
+                        addMenu = false
+                    }
+                }
+            }
         }
     }
 }
@@ -419,6 +439,18 @@ private fun Nav(icon: Int, onClick: () -> Unit) =
     Box(Modifier.clip(CircleShape).clickable(onClick = onClick).padding(7.dp)) { Sym(icon, size = 18.dp) }
 
 @OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SidebarMenuItem(label: String, icon: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(40.dp).clickable(onClick = onClick).padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym(icon, size = 18.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+    }
+}
+
 @Composable
 private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: Boolean) {
     var menu by remember { mutableStateOf(false) }
@@ -498,37 +530,35 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 Sym(R.drawable.ic_close, size = 14.dp)
             }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            modifier = Modifier.width(236.dp),
+            shape = RoundedCornerShape(12.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 5.dp,
+        ) {
             if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) {
-                DropdownMenuItem(text = { Text("Reset to pinned page") }, onClick = {
-                    store.resetPinned(t.id)
-                    pool.drop(t.id)
-                    menu = false
-                })
+                SidebarMenuItem("Reset to pinned page", R.drawable.ic_refresh) {
+                    store.resetPinned(t.id); pool.drop(t.id); menu = false
+                }
             }
             if (t.kind == Kind.PINNED) {
-                DropdownMenuItem(text = { Text("Edit pinned URL") }, onClick = {
-                    pinnedUrlDraft = t.home ?: t.url
-                    editPinnedUrl = true
-                    menu = false
-                })
+                SidebarMenuItem("Edit pinned URL", R.drawable.ic_settings) {
+                    pinnedUrlDraft = t.home ?: t.url; editPinnedUrl = true; menu = false
+                }
             }
-            DropdownMenuItem(
-                text = { Text(if (t.id == store.state.activeTab) "Split with a new tab" else "Open in split view") },
-                onClick = {
-                    splitBeside(store, ui, t.id)
-                    menu = false
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(if (t.kind == Kind.PINNED) "Unpin" else "Pin") },
-                onClick = { store.setKind(t.id, if (t.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED); menu = false },
-            )
-            DropdownMenuItem(
-                text = { Text(if (t.kind == Kind.FAV) "Remove favorite" else "Make favorite") },
-                onClick = { store.setKind(t.id, if (t.kind == Kind.FAV) Kind.TODAY else Kind.FAV); menu = false },
-            )
-            DropdownMenuItem(text = { Text("Close") }, onClick = { pool.close(t.id); menu = false })
+            SidebarMenuItem(if (t.id == store.state.activeTab) "Split with a new tab" else "Open in split view", R.drawable.ic_multitask) {
+                splitBeside(store, ui, t.id); menu = false
+            }
+            SidebarMenuItem(if (t.kind == Kind.PINNED) "Unpin" else "Pin", R.drawable.ic_push_pin) {
+                store.setKind(t.id, if (t.kind == Kind.PINNED) Kind.TODAY else Kind.PINNED); menu = false
+            }
+            SidebarMenuItem(if (t.kind == Kind.FAV) "Remove favorite" else "Make favorite", R.drawable.ic_bookmark_add) {
+                store.setKind(t.id, if (t.kind == Kind.FAV) Kind.TODAY else Kind.FAV); menu = false
+            }
+            SidebarMenuItem("Close", R.drawable.ic_close) { pool.close(t.id); menu = false }
+
         }
     }
     if (editPinnedUrl) {
@@ -760,14 +790,21 @@ private fun FavTile(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true }),
             contentAlignment = Alignment.Center,
         ) { SiteIcon(t.home ?: t.url, 22.dp, host(t.home ?: t.url).take(1).uppercase()) }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text(if (t.id == store.state.activeTab) "Split with a new tab" else "Open in split view") },
-                onClick = { splitBeside(store, ui, t.id); menu = false },
-            )
-            DropdownMenuItem(text = { Text("Remove from favorites") }, onClick = { store.setKind(t.id, Kind.TODAY); menu = false })
-            DropdownMenuItem(text = { Text("Pin") }, onClick = { store.setKind(t.id, Kind.PINNED); menu = false })
-            DropdownMenuItem(text = { Text("Close") }, onClick = { pool.close(t.id); menu = false })
+        DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            modifier = Modifier.width(236.dp),
+            shape = RoundedCornerShape(12.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 5.dp,
+        ) {
+            SidebarMenuItem(if (t.id == store.state.activeTab) "Split with a new tab" else "Open in split view", R.drawable.ic_multitask) {
+                splitBeside(store, ui, t.id); menu = false
+            }
+            SidebarMenuItem("Remove from favorites", R.drawable.ic_bookmark_add) { store.setKind(t.id, Kind.TODAY); menu = false }
+            SidebarMenuItem("Pin", R.drawable.ic_push_pin) { store.setKind(t.id, Kind.PINNED); menu = false }
+            SidebarMenuItem("Close", R.drawable.ic_close) { pool.close(t.id); menu = false }
+
         }
     }
 }
