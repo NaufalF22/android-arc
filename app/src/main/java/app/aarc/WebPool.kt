@@ -102,6 +102,9 @@ class WebPool(private val ctx: Context, private val store: Store) {
     /** Shows [tab] in the on-screen GeckoView, creating its session on first use. */
     fun show(tab: Tab, profile: String, gv: GeckoView) {
         val s = session(tab, profile)
+        // A session can be shown by one view at a time. If another pane still holds it (a pane changing tabs,
+        // or a tab moving between the full view and a split pane), take it over instead of showing it twice.
+        for (other in hosts.values.toList()) if (other !== gv && other.session === s) other.releaseSession()
         if (gv.session !== s) {
             if (gv.session != null) gv.releaseSession()
             gv.setSession(s)

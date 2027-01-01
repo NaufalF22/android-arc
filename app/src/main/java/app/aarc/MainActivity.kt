@@ -33,11 +33,16 @@ class UiState {
     var settingsOpen by mutableStateOf(false)
     var libraryOpen by mutableStateOf(false)
     var splitPicker by mutableStateOf(false)
-    var splitTabId by mutableStateOf<String?>(null)
+    var splitTabId by mutableStateOf<String?>(null)   // right pane of the split view
+    var splitLeftId by mutableStateOf<String?>(null)  // left pane; the pair stays put while focus moves between them
+
+    fun startSplit(left: String, right: String) { splitLeftId = left; splitTabId = right }
+    fun endSplit() { splitLeftId = null; splitTabId = null }
     var splitRatio by mutableStateOf(0.5f)
     var draggedTabId by mutableStateOf<String?>(null)
     var dragPosition by mutableStateOf(Offset.Zero)
     var pinDropBounds by mutableStateOf<Rect?>(null)
+    var favDropBounds by mutableStateOf<Rect?>(null)
     var webDropBounds by mutableStateOf<Rect?>(null)
     var sidebarWidth by mutableStateOf(272f) // dp; saved in AppState when a drag ends
     var holdPeek by mutableStateOf(false) // keeps the floating sidebar open while a menu is showing

@@ -53,10 +53,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
@@ -103,9 +105,15 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
         val s = store.state
         val space = s.spaces.first { it.id == s.activeSpace }
         val tab = space.tabs.firstOrNull { it.id == s.activeTab }
-        val splitTab = space.tabs.firstOrNull { it.id == ui.splitTabId && it.id != tab?.id }
-        LaunchedEffect(space.id, splitTab?.id) {
-            if (ui.splitTabId != null && splitTab == null) ui.splitTabId = null
+        // Split view = a fixed pair of tabs (left, right). It shows whenever the active tab is one of the two;
+        // choosing any other tab shows that tab alone and the pair stays grouped in the sidebar.
+        val leftTab = space.tabs.firstOrNull { it.id == ui.splitLeftId }
+        val rightTab = space.tabs.firstOrNull { it.id == ui.splitTabId }
+        val pair = if (leftTab != null && rightTab != null && leftTab.id != rightTab.id) leftTab to rightTab else null
+        val inSplit = pair != null && tab != null && (tab.id == pair.first.id || tab.id == pair.second.id)
+        LaunchedEffect(space.id, leftTab?.id, rightTab?.id) {
+            // A tab of the pair was closed (or the Space changed): the split is over.
+            if ((ui.splitLeftId != null || ui.splitTabId != null) && pair == null) ui.endSplit()
         }
         val activity = LocalContext.current as Activity
         val bg = Color(space.color).copy(alpha = .10f).compositeOver(MaterialTheme.colorScheme.primaryContainer)
@@ -124,39 +132,8 @@ fun AarcApp(store: Store, pool: WebPool, ui: UiState) {
                     .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
                     .onGloballyPositioned { ui.webDropBounds = it.boundsInRoot() }
             ) {
-                if (splitTab != null && tab != null) {
-                    Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.weight(ui.splitRatio.coerceIn(.25f, .75f)).fillMaxHeight()) {
-                            SplitPaneHeader(tab, selected = true, onClick = { }, onExit = { ui.splitTabId = null })
-                            WebPane(store, pool, space, tab, Modifier.weight(1f).fillMaxWidth())
-                        }
-                        Box(
-                            Modifier.fillMaxHeight().width(12.dp)
-                                .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
-                                .draggable(
-                                    orientation = Orientation.Horizontal,
-                                    state = rememberDraggableState { px ->
-                                        val width = (ctx.resources.displayMetrics.widthPixels /
-                                            ctx.resources.displayMetrics.density).coerceAtLeast(1f)
-                                        ui.splitRatio = (ui.splitRatio + px / width).coerceIn(.25f, .75f)
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier.width(2.dp).fillMaxHeight(.92f)
-                                    .background(MaterialTheme.colorScheme.outlineVariant)
-                            )
-                        }
-                        Column(Modifier.weight(1f - ui.splitRatio.coerceIn(.25f, .75f)).fillMaxHeight()) {
-                            SplitPaneHeader(splitTab, selected = false, onClick = {
-                                val previous = store.state.activeTab
-                                ui.splitTabId = previous
-                                store.selectTab(splitTab.id)
-                            }, onExit = { ui.splitTabId = null })
-                            WebPane(store, pool, space, splitTab, Modifier.weight(1f).fillMaxWidth())
-                        }
-                    }
+                if (inSplit && pair != null) {
+                    SplitView(store, pool, ui, space, pair.first, pair.second, tab?.id)
                 } else {
                     WebPane(store, pool, space, tab, Modifier.fillMaxSize())
                 }
@@ -244,7 +221,7 @@ private fun ResizeHandle(store: Store, ui: UiState, right: Boolean, m: Modifier)
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Space, active: Tab?, m: Modifier) {
     Column(m.padding(8.dp)) {
@@ -282,14 +259,46 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             }
         }
 
-        val splitPeer = space.tabs.firstOrNull { it.id == ui.splitTabId && it.id != active?.id }
-        val splitMembers = setOfNotNull(active?.id.takeIf { splitPeer != null }, splitPeer?.id)
+        val splitLeft = space.tabs.firstOrNull { it.id == ui.splitLeftId }
+        val splitRight = space.tabs.firstOrNull { it.id == ui.splitTabId }
+        val splitPair = if (splitLeft != null && splitRight != null && splitLeft.id != splitRight.id) splitLeft to splitRight else null
+        val splitMembers = setOfNotNull(splitPair?.first?.id, splitPair?.second?.id)
         val pinned = space.tabs.filter { it.kind == Kind.PINNED && it.id !in splitMembers }
         val favs = space.tabs.filter { it.kind == Kind.FAV && it.id !in splitMembers }
         val today = space.tabs.filter { it.kind == Kind.TODAY && it.id !in splitMembers }
         val line = LocalContentColor.current.copy(alpha = .15f)
 
-        // Pinned tabs sit directly below the address bar and accept dragged tabs.
+        // Favorites: icon-only tiles right below the address bar (like YARC). Drag a tab here, or use a tab's
+        // menu, to add one. Right-click (or long-press) a tile for its menu, including split view.
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                .onGloballyPositioned { ui.favDropBounds = it.boundsInRoot() }
+                .background(
+                    if (ui.draggedTabId != null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .24f)
+                    else Color.Transparent,
+                    RoundedCornerShape(10.dp),
+                )
+                .padding(vertical = 3.dp),
+        ) {
+            if (favs.isEmpty()) {
+                Text(
+                    if (ui.draggedTabId != null) "Drop here for favorites" else "Favorites",
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            } else {
+                FlowRow(
+                    Modifier.padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    favs.forEach { t -> FavTile(store, pool, ui, t, t.id == active?.id) }
+                }
+            }
+        }
+
+        // Pinned tabs sit directly below the favorites and accept dragged tabs.
         Column(
             Modifier.fillMaxWidth().heightIn(min = 38.dp, max = 240.dp)
                 .onGloballyPositioned { ui.pinDropBounds = it.boundsInRoot() }
@@ -311,21 +320,13 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
             } else pinned.forEach { TabItem(store, pool, ui, it, it.id == active?.id) }
         }
 
-        if (favs.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 6.dp)) {
-                favs.forEach { t ->
-                    Box(
-                        Modifier.padding(end = 6.dp).clip(RoundedCornerShape(10.dp))
-                            .background(LocalContentColor.current.copy(alpha = if (t.id == active?.id) .22f else .10f))
-                            .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { store.setKind(t.id, Kind.TODAY) })
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) { SiteIcon(t.home ?: t.url, 20.dp, host(t.home ?: t.url).take(1).uppercase()) }
-                }
-            }
-        }
-
-        if (splitPeer != null && active != null) {
-            SplitGroupItem(active, splitPeer) { ui.splitTabId = null }
+        if (splitPair != null) {
+            val inGroup = active != null && (active.id == splitPair.first.id || active.id == splitPair.second.id)
+            SplitGroupItem(
+                splitPair.first, splitPair.second, selected = inGroup,
+                onOpen = { if (!inGroup) store.selectTab(splitPair.first.id) }, // back into the split
+                onUngroup = { ui.endSplit() },
+            )
         }
 
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = line)
@@ -470,11 +471,14 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                         onDragEnd = {
                             val target = ui.dragPosition
                             when {
+                                ui.favDropBounds?.contains(target) == true && t.kind != Kind.FAV -> {
+                                    store.setKind(t.id, Kind.FAV)
+                                }
                                 ui.pinDropBounds?.contains(target) == true && t.kind != Kind.PINNED -> {
                                     store.setKind(t.id, Kind.PINNED)
                                 }
                                 ui.webDropBounds?.contains(target) == true && t.id != store.state.activeTab -> {
-                                    ui.splitTabId = t.id
+                                    store.state.activeTab?.let { ui.startSplit(it, t.id) }
                                 }
                             }
                             ui.draggedTabId = null
@@ -524,10 +528,9 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 })
             }
             DropdownMenuItem(
-                text = { Text("Open in split view") },
-                enabled = t.id != store.state.activeTab,
+                text = { Text(if (t.id == store.state.activeTab) "Split with a new tab" else "Open in split view") },
                 onClick = {
-                    ui.splitTabId = t.id
+                    splitBeside(store, ui, t.id)
                     menu = false
                 },
             )
@@ -570,13 +573,13 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
 }
 
 @Composable
-private fun SplitGroupItem(first: Tab, second: Tab, onUngroup: () -> Unit) {
+private fun SplitGroupItem(first: Tab, second: Tab, selected: Boolean, onOpen: () -> Unit, onUngroup: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .48f))
-                .combinedClickable(onClick = { }, onLongClick = { menu = true })
+                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (selected) .8f else .48f))
+                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -649,6 +652,7 @@ private fun WebPageContextDialog(
                 if (!linkUri.isNullOrBlank()) {
                     Item("Open link", R.drawable.ic_add) { pool.loadInTab(context.tabId, linkUri) }
                     Item("Open in new tab", R.drawable.ic_add) { store.openTab(linkUri) }
+                    Item("Open link in split view", R.drawable.ic_multitask) { splitWithUrl(store, ui, context.tabId, linkUri) }
                     Item("Copy link", R.drawable.ic_content_copy) { copyLink(ctx, linkUri) }
                     Item("Download link", R.drawable.ic_refresh) { Downloads.startUrl(ctx, linkUri) }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -663,6 +667,11 @@ private fun WebPageContextDialog(
                     Item("Copy page link", R.drawable.ic_content_copy) { copyLink(ctx, pageUrl) }
                     Item("View page source", R.drawable.ic_settings) { store.openTab("view-source:$pageUrl") }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                }
+                if (ui.splitLeftId != null && ui.splitTabId != null) {
+                    Item("Close split view", R.drawable.ic_multitask) { ui.endSplit() }
+                } else {
+                    Item("Split view with a new tab", R.drawable.ic_multitask) { splitWithUrl(store, ui, context.tabId, null) }
                 }
                 Item("Find on this site", R.drawable.ic_content_copy) { ui.findOpen = true }
                 Item("Inspect element", R.drawable.ic_info) {
@@ -712,6 +721,110 @@ private fun FindOnPageDialog(store: Store, pool: WebPool, ui: UiState) {
             }
         },
     )
+}
+
+/** Puts [tabId] beside the active tab; if it IS the active tab, opens a fresh tab beside it. */
+private fun splitBeside(store: Store, ui: UiState, tabId: String) {
+    val active = store.state.activeTab ?: return
+    if (tabId != active) { ui.startSplit(active, tabId); return }
+    store.openTab(START_URL, "New Tab") // becomes the active tab
+    store.state.activeTab?.let { ui.startSplit(active, it) }
+}
+
+/**
+ * Opens [url] (or a blank tab) in a new tab beside [fromTabId]. If that tab is already in a split, the new tab takes
+ * the other pane's place, so a link clicked in the left pane opens on the right and vice versa.
+ */
+private fun splitWithUrl(store: Store, ui: UiState, fromTabId: String, url: String?) {
+    val leftId = ui.splitLeftId
+    val rightId = ui.splitTabId
+    if (url == null) store.openTab(START_URL, "New Tab") else store.openTab(url)
+    val fresh = store.state.activeTab ?: return
+    when {
+        leftId != null && rightId != null && fromTabId == leftId -> ui.startSplit(leftId, fresh)
+        leftId != null && rightId != null && fromTabId == rightId -> ui.startSplit(fresh, rightId)
+        else -> ui.startSplit(fromTabId, fresh)
+    }
+}
+
+/** An icon-only favorite. Click selects it; right-click or long-press opens its menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FavTile(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    DisposableEffect(menu) {
+        if (menu) ui.holdPeek = true
+        onDispose { if (menu) ui.holdPeek = false }
+    }
+    Box {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(11.dp))
+                .background(LocalContentColor.current.copy(alpha = if (selected) .22f else .10f))
+                .pointerInput(t.id) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                menu = true
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
+                .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true }),
+            contentAlignment = Alignment.Center,
+        ) { SiteIcon(t.home ?: t.url, 22.dp, host(t.home ?: t.url).take(1).uppercase()) }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(if (t.id == store.state.activeTab) "Split with a new tab" else "Open in split view") },
+                onClick = { splitBeside(store, ui, t.id); menu = false },
+            )
+            DropdownMenuItem(text = { Text("Remove from favorites") }, onClick = { store.setKind(t.id, Kind.TODAY); menu = false })
+            DropdownMenuItem(text = { Text("Pin") }, onClick = { store.setKind(t.id, Kind.PINNED); menu = false })
+            DropdownMenuItem(text = { Text("Close") }, onClick = { pool.close(t.id); menu = false })
+        }
+    }
+}
+
+/** Two tabs side by side. Each pane keeps its side; focusing a pane makes its tab the active one. */
+@Composable
+private fun SplitView(store: Store, pool: WebPool, ui: UiState, space: Space, left: Tab, right: Tab, activeId: String?) {
+    var widthPx by remember { mutableStateOf(1f) }
+    val ratio = ui.splitRatio.coerceIn(.25f, .75f)
+    Row(Modifier.fillMaxSize().onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }) {
+        SplitPane(store, pool, ui, space, left, left.id == activeId, Modifier.weight(ratio).fillMaxHeight())
+        Box(
+            Modifier.fillMaxHeight().width(12.dp)
+                .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    // The drag distance is in pixels, so divide by the width of the split area in pixels.
+                    state = rememberDraggableState { px -> ui.splitRatio = (ui.splitRatio + px / widthPx).coerceIn(.25f, .75f) },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.width(2.dp).fillMaxHeight(.92f).background(MaterialTheme.colorScheme.outlineVariant))
+        }
+        SplitPane(store, pool, ui, space, right, right.id == activeId, Modifier.weight(1f - ratio).fillMaxHeight())
+    }
+}
+
+@Composable
+private fun SplitPane(store: Store, pool: WebPool, ui: UiState, space: Space, tab: Tab, focused: Boolean, modifier: Modifier) {
+    Column(
+        modifier.pointerInput(tab.id, focused) {
+            awaitPointerEventScope {
+                while (true) {
+                    // Only watches (never consumes) touches, so tapping anywhere in a pane, page included, focuses it.
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (!focused && event.type == PointerEventType.Press) store.selectTab(tab.id)
+                }
+            }
+        },
+    ) {
+        SplitPaneHeader(tab, selected = focused, onClick = { store.selectTab(tab.id) }, onExit = { ui.endSplit() })
+        WebPane(store, pool, space, tab, Modifier.weight(1f).fillMaxWidth())
+    }
 }
 
 @Composable
@@ -781,7 +894,7 @@ private fun SplitTabDialog(store: Store, ui: UiState, space: Space, active: Tab?
                 choices.forEach { candidate ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                            .clickable { ui.splitTabId = candidate.id; ui.splitPicker = false }
+                            .clickable { active?.let { ui.startSplit(it.id, candidate.id) }; ui.splitPicker = false }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -795,7 +908,7 @@ private fun SplitTabDialog(store: Store, ui: UiState, space: Space, active: Tab?
             }
         },
         confirmButton = {
-            TextButton(onClick = { ui.splitTabId = null; ui.splitPicker = false }) { Text("Close split") }
+            TextButton(onClick = { ui.endSplit(); ui.splitPicker = false }) { Text("Close split") }
         },
         dismissButton = { TextButton(onClick = { ui.splitPicker = false }) { Text("Cancel") } },
     )
