@@ -280,14 +280,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                 )
                 .padding(vertical = 3.dp),
         ) {
-            if (favs.isEmpty()) {
-                Text(
-                    if (ui.draggedTabId != null) "Drop here for favorites" else "Favorites",
-                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            } else {
+            if (favs.isNotEmpty()) {
                 FlowRow(
                     Modifier.padding(horizontal = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -310,14 +303,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 3.dp),
         ) {
-            if (pinned.isEmpty()) {
-                Text(
-                    if (ui.draggedTabId != null) "Drop here to pin" else "Pinned tabs",
-                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            } else pinned.forEach { TabItem(store, pool, ui, it, it.id == active?.id) }
+            pinned.forEach { TabItem(store, pool, ui, it, it.id == active?.id) }
         }
 
         if (splitPair != null) {
@@ -844,6 +830,16 @@ private fun WebPane(store: Store, pool: WebPool, space: Space, tab: Tab?, modifi
                     setOnContextClickListener {
                         pool.showPageContext(tab.id)
                         true
+                    }
+                    // Some desktop mice deliver secondary-click as a generic button event
+                    // rather than Android's context-click callback.
+                    setOnGenericMotionListener { _, event ->
+                        if (event.action == android.view.MotionEvent.ACTION_BUTTON_PRESS &&
+                            event.actionButton == android.view.MotionEvent.BUTTON_SECONDARY
+                        ) {
+                            pool.showPageContext(tab.id)
+                            true
+                        } else false
                     }
                 }
             },
