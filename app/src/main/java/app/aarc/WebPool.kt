@@ -169,12 +169,12 @@ class WebPool(private val ctx: Context, private val store: Store) {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) {
                     store.retitle(id, title)
-                    store.tabUrl(id)?.let { store.retitleVisit(profile, it, title) }
+                    if (!privateMode) store.tabUrl(id)?.let { store.retitleVisit(profile, it, title) }
                 }
             }
             // A response GeckoView can't show (a download): save it from the stream it already opened.
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-                Downloads.start(ctx.applicationContext, store, response)
+                Downloads.start(ctx.applicationContext, store, response, privateMode)
             }
             override fun onCloseRequest(session: GeckoSession) { close(id) } // window.close()
         }
