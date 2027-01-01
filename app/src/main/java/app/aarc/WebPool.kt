@@ -82,17 +82,18 @@ class WebPool(private val ctx: Context, private val store: Store) {
 
     init { extensions.attach() }
 
-    private fun newSession(profile: String) = GeckoSession(
+    private fun newSession(profile: String, privateMode: Boolean = false) = GeckoSession(
         GeckoSessionSettings.Builder()
-            .contextId(profile)
+            .contextId(if (privateMode) null else profile)
+            .usePrivateMode(privateMode)
             .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_DESKTOP)
             .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_DESKTOP)
             .build()
     )
 
     private fun session(tab: Tab, profile: String): GeckoSession = sessions.getOrPut(tab.id) {
-        newSession(profile).also {
-            wire(tab.id, profile, it)
+        newSession(profile, tab.privateMode).also {
+            wire(tab.id, profile, tab.privateMode, it)
             it.open(rt)
             it.loadUri(tab.url)
         }
@@ -115,7 +116,7 @@ class WebPool(private val ctx: Context, private val store: Store) {
         if (gv.session != null) gv.releaseSession()
     }
 
-    private fun wire(id: String, profile: String, s: GeckoSession) {
+    private fun wire(id: String, profile: String, privateMode: Boolean, s: GeckoSession) {
         // Set before open() (works around a GeckoView bug).
         s.promptDelegate = object : GeckoSession.PromptDelegate {
             override fun onFilePrompt(
@@ -186,7 +187,7 @@ class WebPool(private val ctx: Context, private val store: Store) {
             ) {
                 if (url != null && !url.startsWith("file:///android_asset/aarc_error.html")) {
                     store.relocated(id, url)
-                    store.recordVisit(profile, url)
+                    if (!privateMode) store.recordVisit(profile, url)
                 }
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { canBack[id] = canGoBack }
@@ -208,10 +209,10 @@ class WebPool(private val ctx: Context, private val store: Store) {
             // window.open(): Google sign-in popups need a real child window that keeps its opener,
             // so hand Gecko a new session and show it as a new tab.
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
-                val child = newSession(profile)
-                val tab = Tab(url = uri)
+                val child = newSession(profile, privateMode)
+                val tab = Tab(url = uri, privateMode = privateMode)
                 sessions[tab.id] = child
-                wire(tab.id, profile, child)
+                wire(tab.id, profile, privateMode, child)
                 store.addTab(tab)
                 return GeckoResult.fromValue(child)
             }
