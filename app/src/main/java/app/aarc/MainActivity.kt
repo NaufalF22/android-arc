@@ -20,6 +20,8 @@ data class WebContextMenu(
     val linkText: String?,
     val altText: String?,
     val title: String?,
+    val x: Int = 24,
+    val y: Int = 100,
 )
 
 class UiState {
@@ -64,6 +66,8 @@ class MainActivity : ComponentActivity() {
                 linkText = element.linkText,
                 altText = element.altText,
                 title = element.title,
+                x = 24,
+                y = 100,
             )
         }
         swipe = SwipeNav(
