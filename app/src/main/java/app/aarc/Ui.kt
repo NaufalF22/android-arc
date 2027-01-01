@@ -647,24 +647,24 @@ private fun WebPageContextDialog(
                     }
                 }
                 if (!linkUri.isNullOrBlank()) {
-                    Item("Open link", R.drawable.ic_open_in_new) { pool.loadInTab(context.tabId, linkUri) }
+                    Item("Open link", R.drawable.ic_add) { pool.loadInTab(context.tabId, linkUri) }
                     Item("Open in new tab", R.drawable.ic_add) { store.openTab(linkUri) }
                     Item("Copy link", R.drawable.ic_content_copy) { copyLink(ctx, linkUri) }
-                    Item("Download link", R.drawable.ic_download) { Downloads.startUrl(ctx, linkUri) }
+                    Item("Download link", R.drawable.ic_refresh) { Downloads.startUrl(ctx, linkUri) }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
                 if (!imageUri.isNullOrBlank()) {
-                    Item("Open image", R.drawable.ic_image) { pool.loadInTab(context.tabId, imageUri) }
+                    Item("Open image", R.drawable.ic_inventory_2) { pool.loadInTab(context.tabId, imageUri) }
                     Item("Download image", R.drawable.ic_download) { Downloads.startUrl(ctx, imageUri) }
                     Item("Copy image address", R.drawable.ic_content_copy) { copyLink(ctx, imageUri) }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
                 if (!pageUrl.isNullOrBlank()) {
                     Item("Copy page link", R.drawable.ic_content_copy) { copyLink(ctx, pageUrl) }
-                    Item("View page source", R.drawable.ic_code) { store.openTab("view-source:$pageUrl") }
+                    Item("View page source", R.drawable.ic_settings) { store.openTab("view-source:$pageUrl") }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
-                Item("Find on this site", R.drawable.ic_search) { ui.findOpen = true }
+                Item("Find on this site", R.drawable.ic_content_copy) { ui.findOpen = true }
                 Item("Inspect element", R.drawable.ic_info) {
                     Toast.makeText(ctx, "DOM Inspector is not exposed by GeckoView.", Toast.LENGTH_LONG).show()
                 }
