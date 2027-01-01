@@ -137,6 +137,9 @@ class MainActivity : ComponentActivity() {
             val t = store.tab
             val k = e.keyCode
             when {
+                e.isCtrlPressed && e.isShiftPressed && k == KeyEvent.KEYCODE_N -> {
+                    store.openTab("about:blank", "Incognito", privateMode = true); ui.bar = ""
+                }
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_T -> { store.openTab("about:blank", "New Tab"); ui.bar = "" }
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_L -> ui.bar = t?.url?.takeIf { it != START_URL } ?: ""
                 e.isCtrlPressed && k == KeyEvent.KEYCODE_W -> t?.let { pool.close(it.id) }
