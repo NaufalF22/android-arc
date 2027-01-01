@@ -638,6 +638,10 @@ private fun WebPageContextDialog(
     val linkUri = context.linkUri.orEmpty()
     val imageUri = context.imageUri.orEmpty()
     val pageUrl = store.tabUrl(context.tabId)
+    DisposableEffect(context.tabId) {
+        ui.holdPeek = true
+        onDispose { ui.holdPeek = false }
+    }
     Popup(
         alignment = Alignment.TopStart,
         offset = IntOffset(context.x.coerceAtLeast(8), context.y.coerceAtLeast(8)),
