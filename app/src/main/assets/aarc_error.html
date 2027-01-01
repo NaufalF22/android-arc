@@ -59,9 +59,8 @@ function continueWithCertificate(){
   if(!isLocalTarget(target)||typeof document.addCertException!=="function")return;
   document.addCertException(true).then(()=>{location.href=target}).catch(()=>{});
 }
-if(category==="security"||category==="3"||category==="4"){
-  const button=document.getElementById("cert-continue");
-  if(isLocalTarget(target))button.hidden=false;
+if(isLocalTarget(target)&&target.toLowerCase().startsWith("https://")&&typeof document.addCertException==="function"){
+  document.getElementById("cert-continue").hidden=false;
 }
 </script>
 </body>
