@@ -65,10 +65,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
 
 @Composable
@@ -615,65 +618,59 @@ private fun WebPageContextDialog(
     }
     val linkUri = context.linkUri.orEmpty()
     val imageUri = context.imageUri.orEmpty()
-    AlertDialog(
+    val pageUrl = store.tabUrl(context.tabId)
+    Popup(
+        alignment = Alignment.TopStart,
+        offset = IntOffset(context.x.coerceAtLeast(8), context.y.coerceAtLeast(8)),
         onDismissRequest = { close() },
-        title = { Text(context.title?.takeIf { it.isNotBlank() }
-            ?: context.linkText?.takeIf { it.isNotBlank() }
-            ?: context.altText?.takeIf { it.isNotBlank() }
-            ?: "Page options") },
-        text = {
-            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
-                val pageUrl = store.tabUrl(context.tabId)
+        properties = PopupProperties(focusable = true),
+    ) {
+        Surface(
+            modifier = Modifier.width(236.dp).heightIn(max = 520.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 5.dp,
+            shadowElevation = 10.dp,
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                @Composable
+                fun Item(label: String, icon: Int, action: () -> Unit) {
+                    Row(
+                        Modifier.fillMaxWidth().height(40.dp)
+                            .clickable { action(); close() }
+                            .padding(horizontal = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Sym(icon, size = 18.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    }
+                }
+                if (!linkUri.isNullOrBlank()) {
+                    Item("Open link", R.drawable.ic_open_in_new) { pool.loadInTab(context.tabId, linkUri) }
+                    Item("Open in new tab", R.drawable.ic_add) { store.openTab(linkUri) }
+                    Item("Copy link", R.drawable.ic_content_copy) { copyLink(ctx, linkUri) }
+                    Item("Download link", R.drawable.ic_download) { Downloads.startUrl(ctx, linkUri) }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                }
+                if (!imageUri.isNullOrBlank()) {
+                    Item("Open image", R.drawable.ic_image) { pool.loadInTab(context.tabId, imageUri) }
+                    Item("Download image", R.drawable.ic_download) { Downloads.startUrl(ctx, imageUri) }
+                    Item("Copy image address", R.drawable.ic_content_copy) { copyLink(ctx, imageUri) }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                }
                 if (!pageUrl.isNullOrBlank()) {
-                    TextButton(onClick = { copy(pageUrl) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Copy page link")
-                    }
-                    TextButton(onClick = {
-                        store.openTab("view-source:$pageUrl")
-                        close()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("View page source") }
+                    Item("Copy page link", R.drawable.ic_content_copy) { copyLink(ctx, pageUrl) }
+                    Item("View page source", R.drawable.ic_code) { store.openTab("view-source:$pageUrl") }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
-                if (linkUri.isNotBlank()) {
-                    TextButton(onClick = {
-                        pool.loadInTab(context.tabId, linkUri)
-                        close()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Open link") }
-                    TextButton(onClick = {
-                        store.openTab(linkUri)
-                        close()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Open link in new tab") }
-                    TextButton(onClick = { copy(linkUri) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Copy link")
-                    }
-                    TextButton(onClick = {
-                        Downloads.startUrl(ctx, linkUri)
-                        close()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Download link") }
-                }
-                if (imageUri.isNotBlank()) {
-                    TextButton(onClick = {
-                        pool.loadInTab(context.tabId, imageUri)
-                        close()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Open image") }
-                    TextButton(onClick = {
-                        Downloads.startUrl(ctx, imageUri)
-                        close()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Download image") }
-                    TextButton(onClick = { copy(imageUri) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Copy image address")
-                    }
-                }
-                TextButton(onClick = { ui.findOpen = true; close() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Find on this site")
-                }
-                TextButton(onClick = {
+                Item("Find on this site", R.drawable.ic_search) { ui.findOpen = true }
+                Item("Inspect element", R.drawable.ic_info) {
                     Toast.makeText(ctx, "DOM Inspector is not exposed by GeckoView.", Toast.LENGTH_LONG).show()
-                    close()
-                }, modifier = Modifier.fillMaxWidth()) { Text("Inspect element (unavailable)") }
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = { close() }) { Text("Close") } },
-    )
+        }
+    }
 }
 
 @Composable
