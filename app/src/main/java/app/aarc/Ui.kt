@@ -863,10 +863,14 @@ private fun WebPane(store: Store, pool: WebPool, space: Space, tab: Tab?, modifi
                     // GeckoView forwards native DragEvents to Gecko. Request temporary URI
                     // access on DROP, then let GeckoView's own onDragEvent process the payload.
                     setOnDragListener { _, event ->
-                        if (event.action == DragEvent.ACTION_DROP) {
-                            pool.retainDragPermissions(event)
+                        when (event.action) {
+                            DragEvent.ACTION_DRAG_STARTED -> true
+                            DragEvent.ACTION_DROP -> {
+                                pool.retainDragPermissions(event)
+                                false // Let GeckoView process the dropped ClipData.
+                            }
+                            else -> false // Preserve GeckoView's native drag handling.
                         }
-                        false
                     }
                     setOnContextClickListener {
                         pool.showPageContext(tab.id)
