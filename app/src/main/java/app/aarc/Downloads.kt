@@ -55,7 +55,7 @@ object Downloads {
         }
     }
 
-    fun start(ctx: Context, store: Store, response: WebResponse) {
+    fun start(ctx: Context, store: Store, response: WebResponse, privateMode: Boolean = false) {
         val body = response.body
         if (body == null) { toast(ctx, "Couldn't start the download"); return }
         fun header(name: String) = response.headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
@@ -64,7 +64,7 @@ object Downloads {
         val mime = header("content-type")?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() } ?: "application/octet-stream"
         val total = header("content-length")?.trim()?.toLongOrNull() ?: -1L
         val item = DownloadItem(name = name, url = url, mime = mime, total = total)
-        store.addDownload(item)
+        if (!privateMode) store.addDownload(item)
         toast(ctx, "Downloading $name")
         Thread { copy(ctx, store, item, body) }.start()
     }
