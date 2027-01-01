@@ -196,30 +196,6 @@ class WebPool(private val ctx: Context, private val store: Store) {
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { canBack[id] = canGoBack }
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { canFwd[id] = canGoForward }
 
-            // Router/admin pages often use self-signed certificates. Only bypass
-            // certificate errors for loopback and RFC1918/link-local destinations.
-            override fun onCertificateError(
-                session: GeckoSession,
-                certificate: org.mozilla.geckoview.SslInfo,
-                isRecoverable: Boolean,
-            ): GeckoResult<GeckoSession.AllowOrDeny> {
-                val host = runCatching { android.net.Uri.parse(session.currentUri).host?.lowercase() }.getOrNull().orEmpty()
-                val parts = host.split(".")
-                val octets = if (parts.size == 4) parts.mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } } else emptyList()
-                val local = host == "localhost" || host.endsWith(".local") ||
-                    (octets.size == 4 && (
-                        octets[0] == 10 ||
-                        (octets[0] == 192 && octets[1] == 168) ||
-                        (octets[0] == 172 && octets[1] in 16..31) ||
-                        octets[0] == 127 ||
-                        (octets[0] == 169 && octets[1] == 254)
-                    ))
-                return GeckoResult.fromValue(
-                    if (local && isRecoverable) GeckoSession.AllowOrDeny.ALLOW
-                    else GeckoSession.AllowOrDeny.DENY
-                )
-            }
-
             // Show a local browser-style error page for failed top-level navigations.
             override fun onLoadError(
                 session: GeckoSession,
