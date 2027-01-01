@@ -655,7 +655,7 @@ private fun WebPageContextDialog(
                 }
                 if (!imageUri.isNullOrBlank()) {
                     Item("Open image", R.drawable.ic_inventory_2) { pool.loadInTab(context.tabId, imageUri) }
-                    Item("Download image", R.drawable.ic_download) { Downloads.startUrl(ctx, imageUri) }
+                    Item("Download image", R.drawable.ic_refresh) { Downloads.startUrl(ctx, imageUri) }
                     Item("Copy image address", R.drawable.ic_content_copy) { copyLink(ctx, imageUri) }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
