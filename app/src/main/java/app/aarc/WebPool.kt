@@ -33,7 +33,7 @@ class WebPool(private val ctx: Context, private val store: Store) {
     /** GeckoViews currently hosting sessions (one per visible split pane). */
     private val hosts = HashMap<String, GeckoView>()
 
-    var onContextMenu: ((String, GeckoSession.ContentDelegate.ContextElement) -> Unit)? = null
+    var onContextMenu: ((String, Int, Int, GeckoSession.ContentDelegate.ContextElement) -> Unit)? = null
     var onPageContextMenu: ((String) -> Unit)? = null
 
     private var pendingFilePrompt: GeckoSession.PromptDelegate.FilePrompt? = null
