@@ -164,7 +164,7 @@ class WebPool(private val ctx: Context, private val store: Store) {
                 screenY: Int,
                 element: GeckoSession.ContentDelegate.ContextElement,
             ) {
-                onContextMenu?.invoke(id, element)
+                onContextMenu?.invoke(id, screenX, screenY, element)
             }
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) {
