@@ -302,7 +302,7 @@ class Store(private val file: File) {
         if (t.privateMode) {
             update { s -> s.copy(
                 spaces = s.spaces.map { x -> if (x.id == sp.id) x.copy(tabs = x.tabs.filterNot { it.id == id }) else x },
-                activeTab = if (s.activeTab == id) sp.tabs.firstOrNull { it.id != id && !it.privateMode }?.id else s.activeTab,
+                activeTab = if (s.activeTab == id) (sp.tabs.firstOrNull { it.id != id && it.privateMode } ?: sp.tabs.firstOrNull { it.id != id })?.id else s.activeTab,
             ) }
             return
         }
