@@ -62,10 +62,10 @@ class MainActivity : ComponentActivity() {
             ui.webContextMenu = WebContextMenu(
                 tabId = tabId,
                 linkUri = element.linkUri,
-                imageUri = element.srcUri.takeIf { element.type == org.mozilla.geckoview.GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE },
-                linkText = element.linkText,
-                altText = element.altText,
-                title = element.title,
+                imageUri = null,
+                linkText = null,
+                altText = null,
+                title = null,
                 x = x,
                 y = y,
             )
