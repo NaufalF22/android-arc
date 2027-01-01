@@ -261,11 +261,12 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (active == null) "Search or enter URL" else host(active.url),
+                    if (active?.privateMode == true) "Incognito · " + host(active.url)
+                    else if (active == null) "Search or enter URL" else host(active.url),
                     Modifier.weight(1f).clickable { ui.bar = shownUrl ?: "" }.padding(10.dp),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (shownUrl != null) {
+                if (shownUrl != null && active?.privateMode != true) {
                     val marked = store.isBookmarked(space.profile, shownUrl)
                     Box(
                         Modifier.clip(CircleShape).clickable {
@@ -329,6 +330,7 @@ private fun SidebarContent(store: Store, pool: WebPool, ui: UiState, space: Spac
         // Today tabs (scrolls)
         Row(verticalAlignment = Alignment.CenterVertically) {
             SideButton("New Tab", R.drawable.ic_add) { store.openTab("about:blank", "New Tab"); ui.bar = "" }
+            SideButton("Incognito") { store.openTab("about:blank", "Incognito", privateMode = true); ui.bar = "" }
             Spacer(Modifier.weight(1f))
             SideButton("Clear") { pool.clearToday() }
         }
