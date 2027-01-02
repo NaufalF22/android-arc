@@ -532,7 +532,7 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 Sym(R.drawable.ic_close, size = 14.dp)
             }
         }
-        Popup(alignment = Alignment.TopStart, offset = menuOffset, onDismissRequest = { menu = false }, properties = PopupProperties(focusable = true)) {
+        if (menu) Popup(alignment = Alignment.TopStart, offset = menuOffset, onDismissRequest = { menu = false }, properties = PopupProperties(focusable = true)) {
             Surface(modifier = Modifier.width(236.dp).heightIn(max = 520.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 5.dp) {
                 Column {
             if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) {
@@ -795,7 +795,7 @@ private fun FavTile(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menuOffset = IntOffset.Zero; menu = true }),
             contentAlignment = Alignment.Center,
         ) { SiteIcon(t.home ?: t.url, 22.dp, host(t.home ?: t.url).take(1).uppercase()) }
-        Popup(alignment = Alignment.TopStart, offset = menuOffset, onDismissRequest = { menu = false }, properties = PopupProperties(focusable = true)) {
+        if (menu) Popup(alignment = Alignment.TopStart, offset = menuOffset, onDismissRequest = { menu = false }, properties = PopupProperties(focusable = true)) {
             Surface(modifier = Modifier.width(236.dp).heightIn(max = 520.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 5.dp) {
                 Column {
             SidebarMenuItem(if (t.id == store.state.activeTab) "Split with a new tab" else "Open in split view", R.drawable.ic_multitask) {
