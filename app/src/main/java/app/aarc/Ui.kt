@@ -857,19 +857,18 @@ private fun WebPane(store: Store, pool: WebPool, space: Space, tab: Tab?, modifi
     if (tab != null && tab.url != START_URL) {
         AndroidView(
             factory = {
-                GeckoView(it).apply {
-                    // GeckoView forwards native DragEvents to Gecko. Request temporary URI
-                    // access on DROP, then let GeckoView's own onDragEvent process the payload.
-                    setOnDragListener { _, event ->
-                        when (event.action) {
-                            DragEvent.ACTION_DRAG_STARTED -> true
-                            DragEvent.ACTION_DROP -> {
-                                pool.retainDragPermissions(event)
-                                false // Let GeckoView process the dropped ClipData.
-                            }
-                            else -> false // Preserve GeckoView's native drag handling.
+                object : GeckoView(it) {
+                    // Keep the native DragEvent pipeline intact so Gecko can deliver dropped
+                    // files to HTML input[type=file] and handle ordinary page drops. Android
+                    // requires the host Activity to retain URI access during the drop.
+                    override fun onDragEvent(event: DragEvent): Boolean {
+                        if (event.action == DragEvent.ACTION_DROP && event.clipData != null) {
+                            pool.retainDragPermissions(event)
                         }
+                        return super.onDragEvent(event)
                     }
+
+                    init {
                     setOnContextClickListener {
                         pool.showPageContext(tab.id)
                         true
@@ -883,6 +882,7 @@ private fun WebPane(store: Store, pool: WebPool, space: Space, tab: Tab?, modifi
                             pool.showPageContext(tab.id)
                             true
                         } else false
+                    }
                     }
                 }
             },
