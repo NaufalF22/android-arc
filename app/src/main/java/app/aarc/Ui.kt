@@ -771,6 +771,7 @@ private fun splitWithUrl(store: Store, ui: UiState, fromTabId: String, url: Stri
 @Composable
 private fun FavTile(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: Boolean) {
     var menu by remember { mutableStateOf(false) }
+    var menuOffset by remember { mutableStateOf(IntOffset.Zero) }
     DisposableEffect(menu) {
         if (menu) ui.holdPeek = true
         onDispose { if (menu) ui.holdPeek = false }
@@ -784,23 +785,19 @@ private fun FavTile(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                         while (true) {
                             val event = awaitPointerEvent()
                             if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                menuOffset = IntOffset(event.changes.first().position.x.toInt(), event.changes.first().position.y.toInt())
                                 menu = true
                                 event.changes.forEach { it.consume() }
                             }
                         }
                     }
                 }
-                .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true }),
+                .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menuOffset = IntOffset.Zero; menu = true }),
             contentAlignment = Alignment.Center,
         ) { SiteIcon(t.home ?: t.url, 22.dp, host(t.home ?: t.url).take(1).uppercase()) }
-        DropdownMenu(
-            expanded = menu,
-            onDismissRequest = { menu = false },
-            modifier = Modifier.width(236.dp),
-            shape = RoundedCornerShape(12.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 5.dp,
-        ) {
+        Popup(alignment = Alignment.TopStart, offset = menuOffset, onDismissRequest = { menu = false }, properties = PopupProperties(focusable = true)) {
+            Surface(modifier = Modifier.width(236.dp).heightIn(max = 520.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 5.dp) {
+                Column {
             SidebarMenuItem(if (t.id == store.state.activeTab) "Split with a new tab" else "Open in split view", R.drawable.ic_multitask) {
                 splitBeside(store, ui, t.id); menu = false
             }
@@ -808,6 +805,8 @@ private fun FavTile(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             SidebarMenuItem("Pin", R.drawable.ic_push_pin) { store.setKind(t.id, Kind.PINNED); menu = false }
             SidebarMenuItem("Close", R.drawable.ic_close) { pool.close(t.id); menu = false }
 
+                }
+            }
         }
     }
 }
