@@ -457,6 +457,7 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
     var editPinnedUrl by remember { mutableStateOf(false) }
     var pinnedUrlDraft by remember(t.home) { mutableStateOf(t.home.orEmpty()) }
     var rowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var menuOffset by remember { mutableStateOf(IntOffset.Zero) }
     DisposableEffect(menu) {
         if (menu) ui.holdPeek = true
         onDispose { if (menu) ui.holdPeek = false }
@@ -470,6 +471,7 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                         while (true) {
                             val event = awaitPointerEvent()
                             if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                menuOffset = IntOffset(event.changes.first().position.x.toInt(), event.changes.first().position.y.toInt())
                                 menu = true
                                 event.changes.forEach { it.consume() }
                             }
@@ -504,7 +506,7 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                         onDragCancel = { ui.draggedTabId = null },
                     )
                 }
-                .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menu = true })
+                .combinedClickable(onClick = { store.selectTab(t.id) }, onLongClick = { menuOffset = IntOffset.Zero; menu = true })
                 .onGloballyPositioned { rowBounds = it.boundsInRoot() }
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -530,14 +532,9 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
                 Sym(R.drawable.ic_close, size = 14.dp)
             }
         }
-        DropdownMenu(
-            expanded = menu,
-            onDismissRequest = { menu = false },
-            modifier = Modifier.width(236.dp),
-            shape = RoundedCornerShape(12.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 5.dp,
-        ) {
+        Popup(alignment = Alignment.TopStart, offset = menuOffset, onDismissRequest = { menu = false }, properties = PopupProperties(focusable = true)) {
+            Surface(modifier = Modifier.width(236.dp).heightIn(max = 520.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 5.dp) {
+                Column {
             if (t.kind == Kind.PINNED && t.home != null && t.url != t.home) {
                 SidebarMenuItem("Reset to pinned page", R.drawable.ic_refresh) {
                     store.resetPinned(t.id); pool.drop(t.id); menu = false
@@ -559,6 +556,8 @@ private fun TabItem(store: Store, pool: WebPool, ui: UiState, t: Tab, selected: 
             }
             SidebarMenuItem("Close", R.drawable.ic_close) { pool.close(t.id); menu = false }
 
+                }
+            }
         }
     }
     if (editPinnedUrl) {
